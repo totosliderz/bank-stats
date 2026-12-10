@@ -44,7 +44,7 @@ const MOV_HEADERS = ['Fecha', 'Descripción', 'Monto', 'Categoría', 'Subcategor
                      'Fijo', 'Tipo', 'Medio', 'Fuente', 'ID', 'Original'];
 
 // Categorías que NO son gasto (no aparecen en la lista random ni suman a gastos)
-const CATS_NO_GASTO = ['Inversión', 'Ignorar'];
+const CATS_NO_GASTO = ['Inversión', 'Ignorar', 'Ingreso'];   // 'Ingreso' = plata que te entró (registro rápido)
 
 // Categorías random que se resumen en la hoja mensual
 const CATS_RANDOM = ['Comida', 'Transporte', 'Compra', 'MTG', 'Regalo', 'Salud',
@@ -67,6 +67,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Crear hoja del mes actual', 'crearMesActual')
     .addItem('Crear hoja de otro mes…', 'crearMesPreguntando')
+    .addItem('🛠 Reparar fórmulas (#ERROR!)', 'repararFormulas')
     .addSeparator()
     .addItem('🔑 Definir contraseña de la web', 'definirContrasena')
     .addItem('📧 Enviarme el resumen del mes pasado (prueba)', 'enviarResumenMensual')
@@ -277,7 +278,6 @@ function recategorizar() {
 // La PRIMERA regla que calce gana: las más específicas van arriba.
 const REGLAS_DEFAULT = [
   // Traspasos propios / inversiones (no cuentan como gasto)
-  ['TU NOMBRE COMPLETO', 'Inversión', 'Traspaso propio', ''],
   ['COPEC PAY', 'Inversión', 'Copec Pay', ''],
   ['BTG', 'Inversión', 'BTG Pactual', ''],
   ['RACIONAL', 'Inversión', 'Racional', ''],
@@ -409,7 +409,7 @@ function crearMes(anio, mes) {
   const nombre = nombreHojaMes_(anio, mes - 1);
   const ui = (() => { try { return SpreadsheetApp.getUi(); } catch (e) { return null; } })();
   let h = ss.getSheetByName(nombre);
-  let manualPrevio = {}, ingresosPrevios = null, invPrevias = null;
+  let manualPrevio = {}, ingresosPrevios = null;
   if (h) {
     if (ui) {
       const r = ui.alert(`La hoja ${nombre} ya existe`,
@@ -420,8 +420,11 @@ function crearMes(anio, mes) {
     // Guardar lo que el usuario escribió a mano
     h.getRange('H5:K40').getValues().forEach(f => { if (f[0] && f[3] !== '') manualPrevio[f[0]] = f[3]; });
     ingresosPrevios = h.getRange('R5:R6').getValues();
-    invPrevias = h.getRange('S13:S15').getValues();
     ss.deleteSheet(h);
+  } else {
+    // Mes nuevo: parte con los ingresos del mes anterior (después los ajustas)
+    const ant = ss.getSheetByName(nombreHojaMes_(new Date(anio, mes - 2, 1).getFullYear(), new Date(anio, mes - 2, 1).getMonth()));
+    if (ant) ingresosPrevios = ant.getRange('R5:R6').getValues();
   }
   h = ss.insertSheet(nombre, 0);
   const M = `'${CONFIG.HOJA_MOV}'!`;
@@ -487,11 +490,11 @@ function crearMes(anio, mes) {
 
   // ---------- Ingresos / neto / inversión (columnas Q:S) ----------
   cabecera_(h.getRange('Q4:S4'), ['Ingresos', 'Bruto', 'Líquido']);
-  const ing = ingresosPrevios || [[4500000], ['']];
+  const ing = ingresosPrevios || [[''], ['']];
   h.getRange('Q5:S7').setValues([
-    ['Month', ing[0][0], `=R5*${CONFIG.FACTOR_LIQUIDO}`],
-    ['Extra', ing[1][0], `=R6*${CONFIG.FACTOR_LIQUIDO}`],
-    ['Total ingresos', '', '=SUM(S5:S6)'],
+    ['Month', ing[0][0], `=R5*${Math.round(CONFIG.FACTOR_LIQUIDO * 10000)}/10000`],
+    ['Extra', ing[1][0], `=R6*${Math.round(CONFIG.FACTOR_LIQUIDO * 10000)}/10000`],
+    ['Total ingresos (+ recibidos)', '', `=SUM(S5:S6)+SUMIFS(${M}C2:C, ${M}D2:D, "Ingreso", ${M}A2:A, ">="&$B$2, ${M}A2:A, "<"&$D$2)`],
   ]);
   h.getRange('R5:R6').setBackground('#fef9c3');
   h.getRange('Q9:S10').setValues([
@@ -500,16 +503,18 @@ function crearMes(anio, mes) {
   ]);
   h.getRange('Q10:S10').setFontWeight('bold');
 
+  // Inversión: sale de lo que registras en la pestaña Inversiones de la web (hoja "Inversiones")
   cabecera_(h.getRange('Q12:S12'), ['Inversión / ahorro', '', 'Monto']);
-  const inv = invPrevias || [[250000], [250000], ['']];
+  const I = `'Inversiones'!`;
+  crearTabla_(ss, 'Inversiones');
   h.getRange('Q13:S17').setValues([
-    ['APV (Banco de Chile)', '', inv[0][0]],
-    ['BTG Pactual', '', inv[1][0]],
-    ['Racional', '', inv[2][0]],
-    ['Traspasos detectados', '', `=SUMIFS(${M}C2:C, ${M}D2:D, "Inversión", ${M}A2:A, ">="&$B$2, ${M}A2:A, "<"&$D$2)`],
-    ['Total invertido', '', '=SUM(S13:S16)'],
+    ['Aportes − retiros (web)', '', `=SUMIFS(${I}E2:E, ${I}D2:D, "Aporte", ${I}B2:B, ">="&$B$2, ${I}B2:B, "<"&$D$2)-SUMIFS(${I}E2:E, ${I}D2:D, "Retiro", ${I}B2:B, ">="&$B$2, ${I}B2:B, "<"&$D$2)`],
+    ['Traspasos detectados (correo)', '', `=SUMIFS(${M}C2:C, ${M}D2:D, "Inversión", ${M}A2:A, ">="&$B$2, ${M}A2:A, "<"&$D$2)`],
+    ['', '', ''],
+    ['', '', ''],
+    ['Total invertido', '', '=S13'],
   ]);
-  h.getRange('S13:S15').setBackground('#fef9c3');
+  h.getRange('Q14:S14').setFontColor('#9ca3af');
   h.getRange('Q17:S17').setFontWeight('bold');
   h.getRange('Q19:S19').setValues([['Sobrante guardado', '', '=S10-S17']]).setFontWeight('bold');
   h.getRange('S5:S19').setNumberFormat('$#,##0');
@@ -526,7 +531,7 @@ function crearMes(anio, mes) {
   h.getRange('R22:R25').setNumberFormat('$#,##0');
   h.getRange('S22:S25').setNumberFormat('0%');
 
-  // NOTA: al regenerar se conservan ingresos (R5:R6), inversiones (S13:S15) y manuales (K).
+  // NOTA: al regenerar se conservan ingresos (R5:R6) y montos manuales de fijos (K).
 
   // ---------- Gráficos ----------
   const torta = h.newChart().asPieChart()
@@ -551,6 +556,7 @@ function crearMes(anio, mes) {
   h.insertChart(barras);
 
   h.setFrozenRows(4);
+  adaptarFormulasAlIdioma_(h);
   SpreadsheetApp.flush();
   return h;
 }
@@ -671,7 +677,7 @@ function exportarDatos_() {
       ingresos: { brutoMonth: num(ing[0][0]), brutoExtra: num(ing[1][0]),
                   liquidoMonth: num(ing[0][1]) || 0, liquidoExtra: num(ing[1][1]) || 0,
                   total: num(ing[2][1]) || 0 },
-      inversion: { apv: inv[0], btg: inv[1], racional: inv[2], traspasos: inv[3], total: inv[4] },
+      inversion: { aportes: inv[0], traspasos: inv[1], total: inv[4] },
     };
   });
 
@@ -779,12 +785,15 @@ function doPost(e) {
     const ss = SpreadsheetApp.getActive();
 
     if (body.action === 'config') {
-      if (['presupuestos', 'vencimientos'].indexOf(body.clave) < 0) return json_({ ok: false, error: 'Clave inválida' });
+      if (['presupuestos', 'vencimientos', 'layout'].indexOf(body.clave) < 0) return json_({ ok: false, error: 'Clave inválida' });
       guardarConfig_(ss, body.clave, body.valor || {});
       return json_(Object.assign(exportarDatos_(), { ok: true }));
     }
 
     if (body.action === 'addMov') return json_(agregarMovimiento_(ss, body.item || {}));
+    if (body.action === 'setIngresos') return json_(guardarIngresos_(ss, body));
+    if (body.action === 'setFijoMes') return json_(guardarFijoMes_(ss, body));
+    if (body.action === 'saveFijos') return json_(guardarTiposFijos_(ss, body));
     if (body.action === 'categorize') return json_(categorizarDesdeWeb_(ss, body));
     if (body.action === 'deleteMov') return json_(borrarMovimiento_(ss, String(body.id)));
 
@@ -846,13 +855,13 @@ function enviarResumenMensual() {
   const key = Utilities.formatDate(ant, CONFIG.ZONA, 'yyyy-MM');
   const r = construirResumen(D, key);
   const to = CONFIG.EMAIL_RESUMEN || Session.getEffectiveUser().getEmail();
-  MailApp.sendEmail({ to: to, subject: r.asunto, htmlBody: r.html, name: 'BankStats' });
+  MailApp.sendEmail({ to: to, subject: r.asunto, htmlBody: r.html, name: "Toto's Bank Stats" });
   try { SpreadsheetApp.getActive().toast('Resumen enviado a ' + to, 'Bank Stats', 5); } catch (e) {}
 }
 
 /** Función pura: arma el resumen del mes `key` (yyyy-MM) a partir de exportarDatos_(). */
 function construirResumen(D, key) {
-  const NO = ['Inversión', 'Ignorar'];
+  const NO = ['Inversión', 'Ignorar', 'Ingreso'];
   const addM = (k, n) => { const [y, m] = k.split('-').map(Number); const d = new Date(y, m - 1 + n, 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
   const clp = n => (n < 0 ? '-$' : '$') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -872,9 +881,9 @@ function construirResumen(D, key) {
     random.forEach(m => { const c = m.cat || 'Sin categoría'; cats[c] = (cats[c] || 0) + m.monto; catsR[c] = (catsR[c] || 0) + m.monto;
       const n = m.desc.replace(/^MERPAGO\*/i, '').replace(/^Transf\. /, '').trim(); com[n] = (com[n] || 0) + m.monto; });
     const invRegs = (D.inversiones || []).filter(x => x.fecha.slice(0, 7) === k && (x.tipo === 'Aporte' || x.tipo === 'Retiro'));
-    const inversion = invRegs.length ? invRegs.reduce((s, x) => s + (x.tipo === 'Aporte' ? x.monto : -x.monto), 0)
-      : info ? info.inversion.total : 0;
-    const ingresos = info ? info.ingresos.total : 0;
+    const inversion = invRegs.reduce((s, x) => s + (x.tipo === 'Aporte' ? x.monto : -x.monto), 0);
+    const recibidos = movs.filter(m => m.cat === 'Ingreso').reduce((s, m) => s + m.monto, 0);
+    const ingresos = (info ? (info.ingresos.liquidoMonth || 0) + (info.ingresos.liquidoExtra || 0) : 0) + recibidos;
     return { k, movs, random, fijos, fijosTotal, randomTotal, gastos: fijosTotal + randomTotal, cats, catsR, com,
              ingresos, inversion, neto: ingresos - fijosTotal - randomTotal, sobrante: ingresos - fijosTotal - randomTotal - inversion };
   }
@@ -942,7 +951,7 @@ function construirResumen(D, key) {
 
   const html = `<!DOCTYPE html><html><body style="margin:0;background:#f1f1f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <div style="max-width:560px;margin:0 auto;padding:20px 14px">
-    <div style="font-size:13px;color:#777">💸 BankStats · resumen mensual</div>
+    <div style="font-size:13px;color:#777">💸 Toto's Bank Stats · resumen mensual</div>
     <div style="font-size:26px;font-weight:800;color:#111;margin:2px 0 14px;text-transform:capitalize">${titulo}</div>
     ${card(`<div style="font-size:13px;color:#777">Gastaste</div><div style="font-size:34px;font-weight:800;color:#111;letter-spacing:-.5px">${clp(M.gastos)}</div>
       <div style="font-size:13px;color:#555;margin-top:2px">Fijos ${clp(M.fijosTotal)} · Variables ${clp(M.randomTotal)} ${tieneP ? '· vs mes anterior ' + delta(M.gastos, P.gastos) : ''}</div>
@@ -1040,5 +1049,118 @@ function borrarMovimiento_(ss, id) {
   if (!fila) return { ok: false, error: 'No encontrado' };
   if (String(h.getRange(fila, 9).getValue()) !== 'Manual') return { ok: false, error: 'Solo se pueden borrar los registrados a mano' };
   h.deleteRow(fila);
+  return Object.assign(exportarDatos_(), { ok: true });
+}
+
+
+// ============================ IDIOMA DE LAS FÓRMULAS ============================
+// En planillas con configuración regional que usa coma decimal (ej. Español-Chile),
+// los argumentos se separan con ";" en vez de ",". Las fórmulas del script se escriben con ","
+// y aquí se convierten si hace falta (si no, aparece #ERROR!).
+
+function usaPuntoYComa_(ss) {
+  const loc = String(ss.getSpreadsheetLocale() || 'en_US');
+  // Locales con punto decimal (usan ","); todos los demás usan ";"
+  const punto = /^(en|ja|zh|ko|th|he|iw|hi|ms|fil|tl|ga|cy|sw)(_|$)|^es_(MX|US|419|DO|GT|HN|NI|PA|PE|PR|SV)$/;
+  return !punto.test(loc);
+}
+
+/** Cambia "," por ";" fuera de los textos entre comillas. */
+function convertirSeparadores_(f) {
+  let out = '', enTexto = false;
+  for (const ch of f) {
+    if (ch === '"') enTexto = !enTexto;
+    out += (!enTexto && ch === ',') ? ';' : ch;
+  }
+  return out;
+}
+
+function adaptarFormulasAlIdioma_(h) {
+  const ss = h.getParent();
+  if (!usaPuntoYComa_(ss)) return 0;
+  const rango = h.getDataRange();
+  const formulas = rango.getFormulas();
+  let n = 0;
+  formulas.forEach((fila, i) => fila.forEach((f, j) => {
+    if (f && f.indexOf(',') >= 0) {
+      const g = convertirSeparadores_(f);
+      if (g !== f) { h.getRange(i + 1, j + 1).setFormula(g); n++; }
+    }
+  }));
+  return n;
+}
+
+/** Menú: repara las hojas de mes ya creadas (DIC26, etc.). */
+function repararFormulas() {
+  const ss = SpreadsheetApp.getActive();
+  const re = new RegExp('^(' + MESES_CORTO.join('|') + ')(\\d{2})$');
+  let n = 0;
+  ss.getSheets().filter(h => re.test(h.getName())).forEach(h => {
+    // también corrige el factor líquido con decimales de versiones anteriores
+    ['S5', 'S6'].forEach(a => {
+      const f = h.getRange(a).getFormula();
+      if (/\*0[.,]\d+/.test(f)) h.getRange(a).setFormula(f.replace(/\*0[.,](\d+)/, (m, d) => '*' + d + '/' + Math.pow(10, d.length)));
+    });
+    n += adaptarFormulasAlIdioma_(h);
+  });
+  SpreadsheetApp.getUi().alert(`Listo ✅ ${n} fórmulas corregidas.`);
+}
+
+
+// ============================ INGRESOS Y FIJOS DESDE LA WEB ============================
+
+function hojaDeMes_(ss, clave) {
+  const m = String(clave || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return null;
+  const nombre = nombreHojaMes_(+m[1], +m[2] - 1);
+  return ss.getSheetByName(nombre) || crearMes(+m[1], +m[2]);
+}
+
+/** Ingresos brutos del mes (Month y Extra). La hoja calcula el líquido. */
+function guardarIngresos_(ss, b) {
+  const h = hojaDeMes_(ss, b.mes);
+  if (!h) return { ok: false, error: 'Mes inválido' };
+  const v = x => (x === '' || x == null) ? '' : (isFinite(Number(x)) && Number(x) >= 0 ? Number(x) : null);
+  const month = v(b.month), extra = v(b.extra);
+  if (month === null || extra === null) return { ok: false, error: 'Monto inválido' };
+  h.getRange('R5:R6').setValues([[month], [extra]]);
+  return Object.assign(exportarDatos_(), { ok: true });
+}
+
+/** Montos manuales de fijos en un mes. items: [{nombre, monto}] ('' = volver a usar el monto del correo). */
+function guardarFijoMes_(ss, b) {
+  let h = hojaDeMes_(ss, b.mes);
+  if (!h) return { ok: false, error: 'Mes inválido' };
+  const items = Array.isArray(b.items) ? b.items : [{ nombre: b.nombre, monto: b.monto }];
+  let nombres = h.getRange('H5:H60').getValues().flat().map(String);
+  if (items.some(it => nombres.indexOf(String(it.nombre)) < 0)) {   // fijo agregado después de crear la hoja
+    const m = b.mes.split('-'); h = crearMes(+m[0], +m[1]);
+    nombres = h.getRange('H5:H60').getValues().flat().map(String);
+  }
+  for (const it of items) {
+    const i = nombres.indexOf(String(it.nombre));
+    if (i < 0) return { ok: false, error: `"${it.nombre}" no existe en la hoja Fijos` };
+    const monto = (it.monto === '' || it.monto == null) ? '' : Number(it.monto);
+    if (monto !== '' && (!isFinite(monto) || monto < 0)) return { ok: false, error: 'Monto inválido' };
+    h.getRange(5 + i, 11).setValue(monto);
+  }
+  return Object.assign(exportarDatos_(), { ok: true });
+}
+
+/** Reemplaza la lista de tipos de fijos y regenera la hoja del mes (conserva montos manuales). */
+function guardarTiposFijos_(ss, b) {
+  const lista = (Array.isArray(b.lista) ? b.lista : [])
+    .map(f => [String(f.nombre || '').trim().slice(0, 40), String(f.emoji || '').slice(0, 4), String(f.grupo || 'Cuentas').trim().slice(0, 30),
+               (f.montoDefault === '' || f.montoDefault == null || !isFinite(Number(f.montoDefault))) ? '' : Number(f.montoDefault)])
+    .filter(f => f[0]);
+  if (!lista.length) return { ok: false, error: 'La lista está vacía' };
+  if (new Set(lista.map(f => f[0].toUpperCase())).size !== lista.length) return { ok: false, error: 'Hay nombres repetidos' };
+  const h = crearHojaFijos_(ss);
+  if (h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 4).clearContent();
+  h.getRange(2, 1, lista.length, 4).setValues(lista);
+  // Regenera el mes que estás viendo y el actual
+  const hoy = new Date();
+  const claves = [...new Set([b.mes, Utilities.formatDate(hoy, CONFIG.ZONA, 'yyyy-MM')].filter(Boolean))];
+  claves.forEach(c => { const m = c.split('-'); if (ss.getSheetByName(nombreHojaMes_(+m[0], +m[1] - 1))) crearMes(+m[0], +m[1]); });
   return Object.assign(exportarDatos_(), { ok: true });
 }

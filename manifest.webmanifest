@@ -1,6 +1,6 @@
 {
-  "name": "BankStats",
-  "short_name": "BankStats",
+  "name": "Toto's Bank Stats",
+  "short_name": "Bank Stats",
   "description": "Mis finanzas personales",
   "start_url": "./",
   "scope": "./",

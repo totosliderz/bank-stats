@@ -1,10 +1,10 @@
-# 💸 BankStats
+# 💸 Toto's Bank Stats
 
 Dashboard personal de finanzas. La página (este repo, en GitHub Pages) **no contiene datos**:
 los lee de mi Google Sheet a través de un Apps Script protegido con contraseña.
 
 - `index.html` — la app completa (mes, historial, inversiones, patrimonio, préstamos, metas).
-- `apps-script-BankStats.gs` — copia del script que va en el Sheet (Extensiones → Apps Script). Solo referencia: el que corre es el del Sheet.
+- `apps-script/Code.gs` — el script del Sheet. Se sube con `deploy-script.cmd` (clasp), sin copiar y pegar.
 - `sw.js` + `manifest.webmanifest` — para instalarla como app en el celular.
 - `version.json` — versión que muestra el banner inferior derecho.
 
@@ -14,3 +14,13 @@ El script solo guarda un hash de la contraseña (nunca el texto) y bloquea 15 mi
 
 Para que solo pida la contraseña, pega la URL `/exec` del Apps Script en `SCRIPT_URL` dentro de `index.html`.
 En computadores ajenos, desmarca "Recordar en este dispositivo" o usa ⚙️ → "Cerrar sesión" al terminar.
+
+## Actualizar el Apps Script sin copiar y pegar (clasp)
+Configuración (una sola vez):
+1. Activa la API: https://script.google.com/home/usersettings → "API de Google Apps Script" → Activada.
+2. En una terminal: `npm install -g @google/clasp` y luego `clasp login` (abre el navegador para autorizar).
+3. En `.clasp.json` pega el **ID del script** (Apps Script → ⚙️ Configuración del proyecto → ID de la secuencia de comandos).
+4. En `deploy-script.cmd` pega el **ID de implementación** (Implementar → Gestionar implementaciones → ID).
+
+Después: cada vez que cambie `apps-script/Code.gs`, doble clic en `deploy-script.cmd`. Sube el código y publica una nueva versión de la misma URL `/exec`.
+Si solo cambia `index.html`, basta con commit + push (no hay que tocar el script).

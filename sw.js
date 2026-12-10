@@ -1,7 +1,7 @@
 // BankStats — service worker: permite instalarla como app y abrirla sin conexión.
 // Red primero (siempre la última versión publicada); si no hay internet, usa la copia guardada.
 // Los datos (Apps Script) nunca se guardan aquí.
-const CACHE = 'bankstats-v1';
+const CACHE = 'bankstats-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
