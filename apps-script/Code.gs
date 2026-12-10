@@ -21,10 +21,17 @@
 // ============================ CONFIGURACIÓN ============================
 
 const CONFIG = {
-  // Búsqueda en Gmail. Cubre Banco Edwards y Banco de Chile (mismo banco).
-  QUERY_BASE:
-    '(from:bancoedwards.cl OR from:bancochile.cl) ' +
-    'subject:("Compra con Tarjeta" OR "Transferencia a Terceros")',
+  // Búsquedas en Gmail (cada una se corre por separado):
+  //  · Banco Edwards / Banco de Chile: compras con tarjeta y transferencias
+  //  · Copec Pay: pago de cuentas (CAE, luz, agua…)
+  //  · Banchile Inversiones: aportes (y rescates) de APV
+  QUERIES: [
+    '(from:bancoedwards.cl OR from:bancochile.cl) subject:("Compra con Tarjeta" OR "Transferencia a Terceros")',
+    'subject:"Pago de cuentas exitoso"',
+    'from:banchile.cl subject:(APV OR "Aporte" OR "Rescate")',
+  ],
+  DIAS_DUPLICADO: 2,
+  CATS_ESENCIALES: ['Comida'],   // categorías variables que cuentan como "Fixed costs" (no guilt-free)       // mismo monto dentro de ±N días desde otra fuente = duplicado
   DIAS_REVISION: 7,        // cada ejecución mira los últimos N días
   DIAS_HISTORICO: 120,     // para "Importar histórico"
   FACTOR_LIQUIDO: 0.8475,  // bruto → líquido (retención boletas de honorarios)
@@ -116,42 +123,135 @@ function importarHistorico() {
 function procesarCorreos_(dias) {
   const ss = SpreadsheetApp.getActive();
   const hoja = crearHojaMovimientos_(ss);
-  const idsExistentes = new Set(
-    hoja.getLastRow() > 1
-      ? hoja.getRange(2, 10, hoja.getLastRow() - 1, 1).getValues().flat().map(String)
-      : []
-  );
-  const reglas = leerReglas_(ss);
+  const hInv = crearTabla_(ss, 'Inversiones');
+  const props = PropertiesService.getScriptProperties();
+  const ignorados = JSON.parse(props.getProperty('IGNORADOS') || '[]');   // correos descartados por duplicado
 
-  const query = `${CONFIG.QUERY_BASE} newer_than:${dias}d`;
-  const filas = [];
-  let start = 0;
-  while (true) {
-    const hilos = GmailApp.search(query, start, 100);
-    if (!hilos.length) break;
-    hilos.forEach(hilo => {
-      hilo.getMessages().forEach(msg => {
+  // Movimientos existentes (para no duplicar)
+  const datos = hoja.getLastRow() > 1 ? hoja.getRange(2, 1, hoja.getLastRow() - 1, 11).getValues() : [];
+  const existentes = datos.map((r, i) => ({ fecha: r[0], monto: r[2], fuente: String(r[8]), fila: i + 2, row: r }))
+    .filter(e => e.fecha instanceof Date && typeof e.monto === 'number');
+  const invDatos = hInv.getLastRow() > 1 ? hInv.getRange(2, 1, hInv.getLastRow() - 1, 6).getValues() : [];
+  const idsExistentes = new Set([...datos.map(r => String(r[9])), ...invDatos.map(r => String(r[0]).replace(/^gm:/, '')), ...ignorados]);
+  const reglas = leerReglas_(ss);
+  const fijosNombres = leerFijosConfig_(ss).map(f => f.nombre);
+
+  const filas = [], invNuevas = [], enriquecidas = [];
+  const nuevoIgnorado = id => { ignorados.push(id); idsExistentes.add(id); };
+
+  CONFIG.QUERIES.forEach(q => {
+    let start = 0;
+    while (true) {
+      const hilos = GmailApp.search(`${q} newer_than:${dias}d`, start, 100);
+      if (!hilos.length) break;
+      hilos.forEach(hilo => hilo.getMessages().forEach(msg => {
         const id = msg.getId();
         if (idsExistentes.has(id)) return;
-        const mov = parsearCorreo(msg.getSubject(), msg.getPlainBody() || '', msg.getDate());
-        if (!mov) return;
-        const cat = categorizar(mov.descripcion, reglas);
-        filas.push([mov.fecha, cat.alias || mov.descripcion, mov.monto, cat.categoria, cat.sub,
-                    cat.fijo, mov.tipo, mov.medio, 'Correo', id, cat.alias ? mov.descripcion : '']);
-        idsExistentes.add(id);
-      });
-    });
-    if (hilos.length < 100) break;
-    start += 100;
-  }
+        const asunto = msg.getSubject(), cuerpo = msg.getPlainBody() || '', fechaCorreo = msg.getDate();
 
+        // ---- APV Banchile → hoja Inversiones ----
+        const apv = parsearBanchile(asunto, cuerpo, fechaCorreo);
+        if (apv) {
+          const cuenta = (invDatos.map(r => String(r[2])).find(c => /APV/i.test(c))) || 'APV Banco de Chile';
+          const dup = invDatos.concat(invNuevas).some(r => /APV/i.test(String(r[2])) && String(r[3]) === apv.tipo &&
+            Number(r[4]) === apv.monto && r[1] instanceof Date && Math.abs(r[1] - apv.fecha) <= CONFIG.DIAS_DUPLICADO * 864e5);
+          if (dup) { nuevoIgnorado(id); return; }
+          invNuevas.push(['gm:' + id, new Date(apv.fecha.getFullYear(), apv.fecha.getMonth(), apv.fecha.getDate()), cuenta, apv.tipo, apv.monto, 'Correo · ' + apv.fondo]);
+          idsExistentes.add(id);
+          return;
+        }
+
+        // ---- Copec Pay o banco → hoja Movimientos ----
+        const mov = parsearCopec(asunto, cuerpo, fechaCorreo) || parsearCorreo(asunto, cuerpo, fechaCorreo);
+        if (!mov) return;
+        const fuente = mov.fuente || 'Correo';
+        const cat = categorizar(mov.descripcion, reglas);
+        if (!cat.categoria && !cat.fijo && mov.alias) {           // Copec: el alias ("CAE", "Luz"…) suele ser el nombre del fijo
+          const a = normalizar_(mov.alias);
+          const f = fijosNombres.find(n => normalizar_(n) === a || normalizar_(n).indexOf(a) === 0 || a.indexOf(normalizar_(n)) === 0);
+          if (f) cat.fijo = f;
+        }
+
+        // ¿Duplicado? mismo monto, ±N días, desde OTRA fuente (manual vs correo, Copec vs tarjeta)
+        if (typeof mov.monto === 'number') {
+          const cerca = e => e.fuente !== fuente && e.monto === mov.monto && Math.abs(e.fecha - mov.fecha) <= CONFIG.DIAS_DUPLICADO * 864e5;
+          const prev = existentes.find(cerca) || filas.map(f => ({ fecha: f[0], monto: f[2], fuente: f[8], nueva: f })).find(cerca);
+          if (prev) {
+            // Copec trae mejor detalle que la tarjeta: se lo pasa al cargo de la tarjeta
+            if (fuente === 'Copec Pay' && prev.fuente === 'Correo') {
+              const r = prev.nueva || prev.row;
+              if (!r[10]) r[10] = r[1];
+              r[1] = cat.alias || mov.descripcion; r[3] = cat.categoria; r[4] = cat.sub; r[5] = cat.fijo; r[7] = mov.medio;
+              if (prev.fila) enriquecidas.push(prev);
+            }
+            nuevoIgnorado(id);
+            return;
+          }
+        }
+        const fila = [mov.fecha, cat.alias || mov.descripcion, mov.monto, cat.categoria, cat.sub,
+                      cat.fijo, mov.tipo, mov.medio, fuente, id, cat.alias ? mov.descripcion : ''];
+        filas.push(fila);
+        idsExistentes.add(id);
+      }));
+      if (hilos.length < 100) break;
+      start += 100;
+    }
+  });
+
+  enriquecidas.forEach(e => hoja.getRange(e.fila, 1, 1, 11).setValues([e.row]));
+  if (invNuevas.length) hInv.getRange(hInv.getLastRow() + 1, 1, invNuevas.length, 6).setValues(invNuevas);
   if (filas.length) {
     filas.sort((a, b) => a[0] - b[0]);
     hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, MOV_HEADERS.length).setValues(filas);
-    const ultima = hoja.getLastRow();
-    hoja.getRange(2, 1, ultima - 1, MOV_HEADERS.length).sort({ column: 1, ascending: false });
+    hoja.getRange(2, 1, hoja.getLastRow() - 1, MOV_HEADERS.length).sort({ column: 1, ascending: false });
   }
-  return filas.length;
+  props.setProperty('IGNORADOS', JSON.stringify(ignorados.slice(-400)));
+  return filas.length + invNuevas.length;
+}
+
+/** Fecha en español: "9 de diciembre de 2026 23:57" o "10 de diciembre 2026 - 23:59 hrs." */
+function fechaEsp_(txt) {
+  const m = String(txt).match(/(\d{1,2}) de ([a-záéíóúñ]+)(?: de)?\s+(\d{4})(?:\s*-?\s*(\d{1,2}):(\d{2}))?/i);
+  if (!m) return null;
+  const mes = MESES.indexOf(m[2].toLowerCase().replace('setiembre', 'septiembre'));
+  return mes < 0 ? null : new Date(+m[3], mes, +m[1], +(m[4] || 12), +(m[5] || 0));
+}
+
+/** Copec Pay — "Pago de cuentas exitoso". Función pura. */
+function parsearCopec(asunto, cuerpo, fechaCorreo) {
+  if (!/Pago de cuentas/i.test(asunto)) return null;
+  const t = String(cuerpo).replace(/ /g, ' ').replace(/\s+/g, ' ');
+  const mMonto = t.match(/Monto total\s*\$\s*([\d.,]+)/i) || t.match(/Monto\s*\$\s*([\d.,]+)/i);
+  if (!mMonto) return null;
+  const comercio = (t.match(/Comercio\s+(.+?)\s+(?:Alias|Identificador|Monto)\b/i) || [])[1] || '';
+  const alias = (t.match(/Alias\s+(.+?)\s+(?:Identificador|Monto)\b/i) || [])[1] || '';
+  const metodo = (t.match(/M[ée]todo de pago\s+(.+?)\s+Fecha/i) || [])[1] || '';
+  const mF = t.match(/Fecha de transacci[oó]n\s+(.{8,45}?)(?:hrs|$)/i);
+  const fecha = (mF && fechaEsp_(mF[1])) || fechaCorreo;
+  const nombre = alias && comercio && normalizar_(alias) !== normalizar_(comercio) ? `${alias} · ${comercio}` : (alias || comercio || 'Pago de cuenta');
+  return {
+    fecha: fecha, descripcion: nombre.trim(), monto: parsearMonto_(mMonto[1], false),
+    tipo: 'Pago de cuenta', medio: 'Copec Pay' + (metodo ? ' · ' + metodo.trim() : ''),
+    fuente: 'Copec Pay', alias: alias.trim(),
+  };
+}
+
+/** Banchile Inversiones — aporte (o rescate) de APV. Función pura. */
+function parsearBanchile(asunto, cuerpo, fechaCorreo) {
+  const t = String(cuerpo).replace(/ /g, ' ').replace(/\s+/g, ' ');
+  // Solo correos de Banchile Inversiones con aporte/rescate en el asunto (no confundir con correos del banco)
+  if (!/banchile|APV/i.test(asunto) || !/(Aporte|Rescate)/i.test(asunto)) return null;
+  const mMonto = t.match(/Monto\s*\$\s*([\d.,]+)/i);
+  if (!mMonto) return null;
+  const operacion = (t.match(/Operaci[oó]n\s+(.+?)\s+Monto\b/i) || [])[1] || asunto;
+  const fondo = ((t.match(/Fondo\s+(.+?)\s+(?:Beneficio|Operaci[oó]n)\b/i) || [])[1] || 'APV').trim();
+  const mF = t.match(/Fecha de solicitud\s+(.{8,40}?)\s+Fecha de curse/i) || t.match(/Fecha de solicitud\s+(.{8,30})/i);
+  return {
+    fecha: (mF && fechaEsp_(mF[1])) || fechaCorreo,
+    monto: parsearMonto_(mMonto[1], false),
+    tipo: /rescate|retiro/i.test(operacion) ? 'Retiro' : 'Aporte',
+    fondo: fondo,
+  };
 }
 
 /**
@@ -523,9 +623,10 @@ function crearMes(anio, mes) {
   // ---------- % recomendado ----------
   cabecera_(h.getRange('Q21:T21'), ['Reparto', 'Total', '%', 'Recomendado']);
   h.getRange('Q22:T25').setValues([
-    ['Fixed Costs', `=L${finFijos + 1}`, '=IFERROR(R22/$S$7,0)', '50-60%'],
+    ['Fixed Costs (+ ' + CONFIG.CATS_ESENCIALES.join(', ') + ')', `=L${finFijos + 1}` + CONFIG.CATS_ESENCIALES.map(c =>
+      `+SUMIFS(${M}C2:C, ${M}D2:D, "${c}", ${M}F2:F, "", ${M}A2:A, ">="&$B$2, ${M}A2:A, "<"&$D$2)`).join(''), '=IFERROR(R22/$S$7,0)', '50-60%'],
     ['Invest - Savings', '=S17', '=IFERROR(R23/$S$7,0)', '15-20%'],
-    ['Guilt-Free', `=O${totGasto}-L${finFijos + 1}`, '=IFERROR(R24/$S$7,0)', '20-35%'],
+    ['Guilt-Free', `=O${totGasto}-R22`, '=IFERROR(R24/$S$7,0)', '20-35%'],
     ['Sin asignar', '=S7-SUM(R22:R24)', '=IFERROR(R25/$S$7,0)', ''],
   ]);
   h.getRange('R22:R25').setNumberFormat('$#,##0');
@@ -823,6 +924,7 @@ function doPost(e) {
       return json_(respuesta_({ config: leerConfig_(ss) }));
     }
 
+    if (body.action === 'checkMail') { const n = procesarCorreos_(CONFIG.DIAS_REVISION); return json_(Object.assign(exportarDatos_(), { ok: true, nuevos: n })); }
     if (body.action === 'addMov') return json_(agregarMovimiento_(ss, body.item || {}));
     if (body.action === 'setIngresos') return json_(guardarIngresos_(ss, body));
     if (body.action === 'setFijoMes') return json_(guardarFijoMes_(ss, body));
