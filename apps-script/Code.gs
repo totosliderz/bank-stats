@@ -606,7 +606,10 @@ function autorizado_(pass) {
   const cache = CacheService.getScriptCache();
   const fallos = Number(cache.get('fallos') || 0);
   if (fallos >= 10) throw new Error('bloqueado');
-  if (hashPass_(salt, pass) === hash) return true;
+  const k = 'ok_' + Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, hash + '|' + pass, Utilities.Charset.UTF_8)
+    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('').slice(0, 40);
+  if (cache.get(k)) return true;                       // verificada hace poco (más rápido)
+  if (hashPass_(salt, pass) === hash) { cache.put(k, '1', 21600); return true; }
   cache.put('fallos', String(fallos + 1), 900);
   return false;
 }
@@ -625,79 +628,109 @@ function json_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function exportarDatos_() {
-  const ss = SpreadsheetApp.getActive();
-  const fmt = d => (d instanceof Date) ? Utilities.formatDate(d, CONFIG.ZONA, "yyyy-MM-dd'T'HH:mm") : '';
+const fmtFecha_ = d => (d instanceof Date) ? Utilities.formatDate(d, CONFIG.ZONA, "yyyy-MM-dd'T'HH:mm") : '';
 
-  // Movimientos
+function movimientoDeFila_(r, fila) {
+  return {
+    id: String(r[9] || 'fila:' + fila),
+    original: String(r[10] || ''),
+    fecha: fmtFecha_(r[0]),
+    desc: String(r[1]),
+    monto: typeof r[2] === 'number' ? r[2] : 0,
+    moneda: /\(USD\)\s*$/.test(String(r[1])) ? 'USD' : 'CLP',
+    cat: String(r[3]), sub: String(r[4]), fijo: String(r[5]),
+    tipo: String(r[6]), medio: String(r[7]), fuente: String(r[8]),
+  };
+}
+
+function leerMovimientos_(ss) {
   const hm = ss.getSheetByName(CONFIG.HOJA_MOV);
-  const movimientos = (hm && hm.getLastRow() > 1)
-    ? hm.getRange(2, 1, hm.getLastRow() - 1, 11).getValues()
-        .map((r, i) => ({ r: r, fila: i + 2 }))
-        .filter(x => x.r[0] instanceof Date)
-        .map(({ r, fila }) => ({
-          id: String(r[9] || 'fila:' + fila),
-          original: String(r[10] || ''),
-          fecha: fmt(r[0]),
-          desc: String(r[1]),
-          monto: typeof r[2] === 'number' ? r[2] : 0,
-          moneda: /\(USD\)\s*$/.test(String(r[1])) ? 'USD' : 'CLP',
-          cat: String(r[3]), sub: String(r[4]), fijo: String(r[5]),
-          tipo: String(r[6]), medio: String(r[7]), fuente: String(r[8]),
-        }))
-    : [];
+  if (!hm || hm.getLastRow() < 2) return [];
+  return hm.getRange(2, 1, hm.getLastRow() - 1, 11).getValues()
+    .map((r, i) => ({ r: r, fila: i + 2 }))
+    .filter(x => x.r[0] instanceof Date)
+    .map(({ r, fila }) => movimientoDeFila_(r, fila));
+}
 
-  // Configuración de fijos
+function leerFijosConfig_(ss) {
   const hf = ss.getSheetByName(CONFIG.HOJA_FIJOS);
-  const fijosConfig = (hf && hf.getLastRow() > 1)
+  return (hf && hf.getLastRow() > 1)
     ? hf.getRange(2, 1, hf.getLastRow() - 1, 4).getValues().filter(r => r[0])
         .map(r => ({ nombre: String(r[0]), emoji: String(r[1]), grupo: String(r[2]),
                      manualDefault: typeof r[3] === 'number' ? r[3] : null }))
     : FIJOS_DEFAULT.map(r => ({ nombre: r[0], emoji: r[1], grupo: r[2], manualDefault: null }));
+}
 
-  // Hojas de mes (ej. DIC26)
-  const meses = {};
-  const re = new RegExp('^(' + MESES_CORTO.join('|') + ')(\\d{2})$');
+/** Lee una hoja de mes (ej. DIC26). Devuelve [clave 'yyyy-MM', info] o null. */
+function leerHojaMes_(h) {
+  const m = h.getName().match(new RegExp('^(' + MESES_CORTO.join('|') + ')(\\d{2})$'));
+  if (!m) return null;
   const num = v => (typeof v === 'number' ? v : null);
-  ss.getSheets().forEach(h => {
-    const m = h.getName().match(re);
-    if (!m) return;
-    const clave = `20${m[2]}-${String(MESES_CORTO.indexOf(m[1]) + 1).padStart(2, '0')}`;
-    const fijos = [];
-    for (const f of h.getRange('G5:L60').getValues()) {
-      if (!f[1] || f[1] === 'Total fijos') break;
-      fijos.push({ emoji: String(f[0]), nombre: String(f[1]), grupo: String(f[2]),
-                   auto: num(f[3]) || 0, manual: num(f[4]), total: num(f[5]) || 0 });
-    }
-    const ing = h.getRange('R5:S7').getValues();
-    const inv = h.getRange('S13:S17').getValues().map(r => num(r[0]) || 0);
-    meses[clave] = {
-      hoja: h.getName(),
-      fijos: fijos,
-      ingresos: { brutoMonth: num(ing[0][0]), brutoExtra: num(ing[1][0]),
-                  liquidoMonth: num(ing[0][1]) || 0, liquidoExtra: num(ing[1][1]) || 0,
-                  total: num(ing[2][1]) || 0 },
-      inversion: { aportes: inv[0], traspasos: inv[1], total: inv[4] },
-    };
-  });
+  const clave = `20${m[2]}-${String(MESES_CORTO.indexOf(m[1]) + 1).padStart(2, '0')}`;
+  const fijos = [];
+  for (const f of h.getRange('G5:L60').getValues()) {
+    if (!f[1] || f[1] === 'Total fijos') break;
+    fijos.push({ emoji: String(f[0]), nombre: String(f[1]), grupo: String(f[2]),
+                 auto: num(f[3]) || 0, manual: num(f[4]), total: num(f[5]) || 0 });
+  }
+  const ing = h.getRange('R5:S7').getValues();
+  const inv = h.getRange('S13:S17').getValues().map(r => num(r[0]) || 0);
+  return [clave, {
+    hoja: h.getName(),
+    fijos: fijos,
+    ingresos: { brutoMonth: num(ing[0][0]), brutoExtra: num(ing[1][0]),
+                liquidoMonth: num(ing[0][1]) || 0, liquidoExtra: num(ing[1][1]) || 0,
+                total: num(ing[2][1]) || 0 },
+    inversion: { aportes: inv[0], traspasos: inv[1], total: inv[4] },
+  }];
+}
 
+/** Meses: todos, o solo las claves pedidas (más rápido). */
+function leerMeses_(ss, claves) {
+  const meses = {};
+  const hojas = claves
+    ? claves.map(c => { const m = String(c).split('-'); return ss.getSheetByName(nombreHojaMes_(+m[0], +m[1] - 1)); }).filter(Boolean)
+    : ss.getSheets();
+  hojas.forEach(h => { const r = leerHojaMes_(h); if (r) meses[r[0]] = r[1]; });
+  return meses;
+}
+
+const leerReglasWeb_ = ss => leerReglas_(ss).map(r => ({ patron: String(r[0]), cat: String(r[1] || ''), sub: String(r[2] || ''), fijo: String(r[3] || ''), alias: String(r[4] || '') }));
+
+function exportarDatos_() {
+  const ss = SpreadsheetApp.getActive();
   return {
     ok: true,
-    generado: fmt(new Date()),
+    generado: fmtFecha_(new Date()),
     factorLiquido: CONFIG.FACTOR_LIQUIDO,
-    movimientos: movimientos,
-    fijosConfig: fijosConfig,
-    meses: meses,
+    movimientos: leerMovimientos_(ss),
+    fijosConfig: leerFijosConfig_(ss),
+    meses: leerMeses_(ss),
     inversiones: leerInversiones_(ss),
     prestamos: leerTabla_(ss, 'Prestamos'),
     activos: leerTabla_(ss, 'Activos'),
     metas: leerTabla_(ss, 'Metas'),
     cuotas: leerTabla_(ss, 'Cuotas'),
-    reglas: leerReglas_(ss).map(r => ({ patron: String(r[0]), cat: String(r[1] || ''), sub: String(r[2] || ''), fijo: String(r[3] || ''), alias: String(r[4] || '') })),
+    reglas: leerReglasWeb_(ss),
     config: leerConfig_(ss),
   };
 }
 
+/**
+ * Respuesta rápida: solo lo que cambió. La web lo mezcla con lo que ya tiene.
+ * patch puede traer: movimientos, movAdd, movDel, reglas, fijosConfig, meses (solo los meses tocados),
+ * inversiones, prestamos, activos, metas, cuotas, config.
+ */
+function respuesta_(patch, extra) {
+  return Object.assign({ ok: true, generado: fmtFecha_(new Date()), patch: patch }, extra || {});
+}
+const TABLA_CLAVE_ = { Inversiones: 'inversiones', Prestamos: 'prestamos', Activos: 'activos', Metas: 'metas', Cuotas: 'cuotas' };
+function patchTabla_(ss, tabla) {
+  const k = TABLA_CLAVE_[tabla];
+  const p = {}; p[k] = tabla === 'Inversiones' ? leerInversiones_(ss) : leerTabla_(ss, tabla);
+  if (tabla === 'Inversiones') p.meses = leerMeses_(ss, [Utilities.formatDate(new Date(), CONFIG.ZONA, 'yyyy-MM')]);
+  return p;
+}
 
 // ============================ REGISTROS MANUALES DESDE LA WEB ============================
 //
@@ -787,7 +820,7 @@ function doPost(e) {
     if (body.action === 'config') {
       if (['presupuestos', 'vencimientos', 'layout'].indexOf(body.clave) < 0) return json_({ ok: false, error: 'Clave inválida' });
       guardarConfig_(ss, body.clave, body.valor || {});
-      return json_(Object.assign(exportarDatos_(), { ok: true }));
+      return json_(respuesta_({ config: leerConfig_(ss) }));
     }
 
     if (body.action === 'addMov') return json_(agregarMovimiento_(ss, body.item || {}));
@@ -813,7 +846,7 @@ function doPost(e) {
       if (!isFinite(monto) || monto < 0) return json_({ ok: false, error: 'Monto inválido' });
       h.appendRow([Utilities.getUuid(), new Date(+m[1], +m[2] - 1, +m[3]), nombre, it.tipo, monto,
                    String(it.nota || '').slice(0, 200)]);
-      return json_(Object.assign(exportarDatos_(), { ok: true }));
+      return json_(respuesta_(patchTabla_(ss, tabla)));
     }
 
     if (body.action === 'delete') {
@@ -827,7 +860,7 @@ function doPost(e) {
       }).filter(f => f >= 2);
       if (!filas.length) return json_({ ok: false, error: 'No encontrado' });
       [...new Set(filas)].sort((a, b) => b - a).forEach(f => h.deleteRow(f));   // de abajo hacia arriba
-      return json_(Object.assign(exportarDatos_(), { ok: true }));
+      return json_(respuesta_(patchTabla_(ss, tabla)));
     }
     return json_({ ok: false, error: 'Acción desconocida' });
   } finally {
@@ -993,10 +1026,11 @@ function agregarMovimiento_(ss, it) {
   const h = crearHojaMovimientos_(ss);
   const fecha = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 12), +(m[5] || 0));
   const id = Utilities.getUuid();
-  h.getRange(h.getLastRow() + 1, 1, 1, MOV_HEADERS.length).setValues([[fecha, desc, monto,
-    String(it.cat || ''), String(it.sub || ''), String(it.fijo || ''), 'Manual', String(it.medio || 'Manual'), 'Manual', id, '']]);
+  const fila = [fecha, desc, monto,
+    String(it.cat || ''), String(it.sub || ''), String(it.fijo || ''), 'Manual', String(it.medio || 'Manual'), 'Manual', id, ''];
+  h.getRange(h.getLastRow() + 1, 1, 1, MOV_HEADERS.length).setValues([fila]);
   h.getRange(2, 1, h.getLastRow() - 1, MOV_HEADERS.length).sort({ column: 1, ascending: false });
-  return Object.assign(exportarDatos_(), { ok: true, id: id });
+  return respuesta_({ movAdd: movimientoDeFila_(fila, 0) }, { id: id });
 }
 
 /**
@@ -1040,7 +1074,11 @@ function categorizarDesdeWeb_(ss, b) {
       rango.setValues(datos);
     }
   }
-  return Object.assign(exportarDatos_(), { ok: true, aplicados: n });
+  // Si se aplicó a varios, devuelve todos los movimientos; si no, solo el editado
+  const p = { reglas: leerReglasWeb_(ss) };
+  if (n) p.movimientos = leerMovimientos_(ss);
+  else p.movUpd = movimientoDeFila_(h.getRange(fila, 1, 1, 11).getValues()[0], fila);
+  return respuesta_(p, { aplicados: n });
 }
 
 function borrarMovimiento_(ss, id) {
@@ -1049,7 +1087,7 @@ function borrarMovimiento_(ss, id) {
   if (!fila) return { ok: false, error: 'No encontrado' };
   if (String(h.getRange(fila, 9).getValue()) !== 'Manual') return { ok: false, error: 'Solo se pueden borrar los registrados a mano' };
   h.deleteRow(fila);
-  return Object.assign(exportarDatos_(), { ok: true });
+  return respuesta_({ movDel: id });
 }
 
 
@@ -1124,7 +1162,7 @@ function guardarIngresos_(ss, b) {
   const month = v(b.month), extra = v(b.extra);
   if (month === null || extra === null) return { ok: false, error: 'Monto inválido' };
   h.getRange('R5:R6').setValues([[month], [extra]]);
-  return Object.assign(exportarDatos_(), { ok: true });
+  return respuesta_({ meses: leerMeses_(ss, [b.mes]) });
 }
 
 /** Montos manuales de fijos en un mes. items: [{nombre, monto}] ('' = volver a usar el monto del correo). */
@@ -1144,7 +1182,7 @@ function guardarFijoMes_(ss, b) {
     if (monto !== '' && (!isFinite(monto) || monto < 0)) return { ok: false, error: 'Monto inválido' };
     h.getRange(5 + i, 11).setValue(monto);
   }
-  return Object.assign(exportarDatos_(), { ok: true });
+  return respuesta_({ meses: leerMeses_(ss, [b.mes]) });
 }
 
 /** Reemplaza la lista de tipos de fijos y regenera la hoja del mes (conserva montos manuales). */
@@ -1162,5 +1200,5 @@ function guardarTiposFijos_(ss, b) {
   const hoy = new Date();
   const claves = [...new Set([b.mes, Utilities.formatDate(hoy, CONFIG.ZONA, 'yyyy-MM')].filter(Boolean))];
   claves.forEach(c => { const m = c.split('-'); if (ss.getSheetByName(nombreHojaMes_(+m[0], +m[1] - 1))) crearMes(+m[0], +m[1]); });
-  return Object.assign(exportarDatos_(), { ok: true });
+  return respuesta_({ fijosConfig: leerFijosConfig_(ss), meses: leerMeses_(ss, claves) });
 }
