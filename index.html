@@ -403,6 +403,13 @@
   .spinner { width: 38px; height: 38px; margin: 0 auto 12px; border-radius: 50%; border: 4px solid var(--surface-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
   #busyTxt { font-weight: 600; font-size: 15px; }
   #busySub { font-size: 12px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+  /* destello al cambiar un número */
+  :root { --cel: #38bdf8; } :root[data-theme="light"] { --cel: #0284c7; }
+  @keyframes flg { 0%, 60% { color: var(--good-t); text-shadow: 0 0 18px color-mix(in srgb, var(--good) 55%, transparent); } 100% { } }
+  @keyframes flr { 0%, 60% { color: var(--bad-t); text-shadow: 0 0 18px color-mix(in srgb, var(--bad) 55%, transparent); } 100% { } }
+  @keyframes flb { 0%, 60% { color: var(--cel); text-shadow: 0 0 18px color-mix(in srgb, var(--cel) 55%, transparent); } 100% { } }
+  .fl-g { animation: flg 1.8s ease-out; } .fl-r { animation: flr 1.8s ease-out; } .fl-b { animation: flb 1.8s ease-out; }
+  [data-anim] { font-variant-numeric: tabular-nums; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
@@ -987,10 +994,11 @@
     if (view === 'pat') renderPatrimonio();
     if (view === 'pre') renderPrestamos();
     if (view === 'met') renderMetas();
+    animateNumbers();
   }
 
   function renderHero(M, P) {
-    $('heroNum').textContent = clp(M.gastos);
+    $('heroNum').textContent = clp(M.gastos); $('heroNum').dataset.anim = 'hero'; $('heroNum').dataset.val = M.gastos;
     let d = '';
     if (P && P.gastos > 0) {
       // compara con el mismo día del mes anterior si es el mes en curso
@@ -1060,7 +1068,7 @@
       { l: 'Invertido', v: M.inversion, p: P && P.inversion, s: 'Aportes registrados en Inversiones' },
       { l: 'Sobrante', v: M.sobrante, p: P && P.sobrante, s: 'Neto − invertido' },
     ];
-    $('kpis').innerHTML = k.map((x, i) => `<div class="kpi ${i === 0 ? 'edit' : ''}" ${i === 0 ? 'id="kpiIng" role="button" title="Editar ingresos"' : ''}>${i === 0 ? '<span class="pen">✎ editar</span>' : ''}<div class="l">${x.l}</div><div class="v money ${x.v < 0 ? 'neg' : ''}">${clp(x.v)}</div>
+    $('kpis').innerHTML = k.map((x, i) => `<div class="kpi ${i === 0 ? 'edit' : ''}" ${i === 0 ? 'id="kpiIng" role="button" title="Editar ingresos"' : ''}>${i === 0 ? '<span class="pen">✎ editar</span>' : ''}<div class="l">${x.l}</div><div class="v money ${x.v < 0 ? 'neg' : ''}" data-anim="kpi${i}" data-val="${x.v}">${clp(x.v)}</div>
       <div class="s">${P ? cmp(x.v, x.p, true) : x.s}</div></div>`).join('');
     $('kpiIng').onclick = () => openIngresos(M);
   }
@@ -1145,7 +1153,7 @@
           .filter(x => String(x.monto) !== String(x.orig)).map(({ nombre, monto }) => ({ nombre, monto }));
         if (!items.length) { montosEditing = false; return render(); }
         $('monSave').disabled = true; $('monSave').textContent = 'Guardando…';
-        try { applyData(await apiPost({ action: 'setFijoMes', mes: M.key, items })); montosEditing = false; toast('Montos guardados ✓'); render(); }
+        try { applyData(await apiPost({ action: 'setFijoMes', mes: M.key, items })); montosEditing = false; toast('Montos guardados ✓'); flashNext('r'); render(); }
         catch (e) { toast('No se pudo guardar: ' + (e.message || e)); $('monSave').disabled = false; $('monSave').textContent = 'Guardar montos'; }
       };
       return;
@@ -1544,7 +1552,7 @@
     const T = B.tot;
 
     $('invKpis').innerHTML = [
-      { l: 'Patrimonio', v: clp(T.final), s: (T.est ? `${T.est} cuenta${T.est > 1 ? 's' : ''} sin saldo final` : 'Saldo final del mes') + (Pm ? '<br>' + cmp(T.final, Pm.tot.final, true) : '') },
+      { l: 'Patrimonio', v: `<span data-anim="invPat" data-val="${T.final}">${clp(T.final)}</span>`, s: (T.est ? `${T.est} cuenta${T.est > 1 ? 's' : ''} sin saldo final` : 'Saldo final del mes') + (Pm ? '<br>' + cmp(T.final, Pm.tot.final, true) : '') },
       { l: 'Aportado este mes', v: clp(T.aportes - T.retiros), s: T.retiros ? `Aportes ${clpShort(T.aportes)} · retiros ${clpShort(T.retiros)}` : 'Aportes − retiros' },
       { l: 'Retorno del mes', v: T.conRet ? sign(T.retorno) : '—', s: T.conRet ? pct1(T.pct) + ' sobre lo invertido' : 'Falta el saldo final' },
       { l: 'Retorno acumulado', v: sign(T.acum), s: `Capital aportado ${clpShort(T.capital)}` + (T.capital ? ' · ' + pct1(T.acum / T.capital) : '') },
@@ -1738,7 +1746,7 @@
       applyData(r);
       $('invMonto').value = ''; $('invNota').value = '';
       const IM = investModel(); invIdx = IM.months.indexOf(keyOf(fecha));
-      toast(`${invTipo} guardado ✓`); render();
+      toast(`${invTipo} guardado ✓`); flashNext('b'); render();
     } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); }
     finally { btn.disabled = false; btn.textContent = 'Guardar'; }
   }
@@ -2074,7 +2082,7 @@
     const G = metasModel();
     const act = G.filter(g => !g.done);
     $('metKpis').innerHTML = [
-      { l: 'Ahorrado en metas', v: clp(G.reduce((s, g) => s + g.ahorrado, 0)), s: `de ${clpShort(G.reduce((s, g) => s + g.objetivo, 0))} en total` },
+      { l: 'Ahorrado en metas', v: `<span data-anim="metAh" data-val="${G.reduce((s, g) => s + g.ahorrado, 0)}">${clp(G.reduce((s, g) => s + g.ahorrado, 0))}</span>`, s: `de ${clpShort(G.reduce((s, g) => s + g.objetivo, 0))} en total` },
       { l: 'Necesitas al mes', v: clp(act.reduce((s, g) => s + g.necesario, 0)), s: 'para llegar a tiempo a todas' },
       { l: 'Tu ritmo actual', v: clp(act.reduce((s, g) => s + Math.max(g.ritmo, 0), 0)), s: 'promedio últimos 3 meses' },
       { l: 'Metas', v: `${act.length} activa${act.length !== 1 ? 's' : ''}`, s: `${G.length - act.length} cumplida${G.length - act.length !== 1 ? 's' : ''} · ${act.filter(g => g.estado === 'late' && g.movs.length).length} atrasada${act.filter(g => g.estado === 'late' && g.movs.length).length !== 1 ? 's' : ''}` },
@@ -2110,6 +2118,7 @@
     const mov = (btn, tipo) => {
       const inp = btn.parentElement.querySelector('.g-monto');
       const monto = Number(inp.value.replace(/[^\d]/g, ''));
+      if (monto) flashNext('b');
       addReg('Metas', { nombre: btn.dataset.n, tipo, monto, fecha: new Date().toISOString().slice(0, 10), nota: '' }, btn);
     };
     box.querySelectorAll('.g-ab').forEach(b => b.onclick = () => mov(b, 'Abono'));
@@ -2283,7 +2292,7 @@
       $('inSave').disabled = true; $('inSave').textContent = 'Guardando…';
       try {
         applyData(await apiPost({ action: 'setIngresos', mes: M.key, month: $('inMonth').value.trim() ? numOf($('inMonth')) : '', extra: $('inExtra').value.trim() ? numOf($('inExtra')) : '' }));
-        closeSheet(); toast('Ingresos guardados ✓'); render();
+        closeSheet(); toast('Ingresos guardados ✓'); flashNext('g'); render();
       } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); $('inSave').disabled = false; $('inSave').textContent = 'Guardar'; }
     };
   }
@@ -2580,12 +2589,45 @@
         ok = n > 1 ? `Compra en ${n} cuotas guardada ✓` : 'Gasto guardado ✓';
       }
       $('qaSave').disabled = true;
-      try { applyData(await apiPost(req)); closeSheet(); toast(ok); render(); }
+      try { applyData(await apiPost(req)); closeSheet(); toast(ok); flashNext(modo === 'ingreso' ? 'g' : 'r'); render(); }
       catch (e) { toast('No se pudo guardar: ' + (e.message || e)); $('qaSave').disabled = false; }
     };
   }
   $('fab').onclick = () => openQuickAdd();
   $('cuoNew').onclick = () => openQuickAdd({ cuotas: 3 });
+
+  // ====================== ANIMACIÓN DE NÚMEROS ======================
+  // Al entrar cuentan desde 0; al guardar, van del valor anterior al nuevo.
+  // Color del destello: g = ingreso (verde), r = gasto (rojo), b = inversión/ahorro (celeste).
+  const lastVals = {};
+  let pendingFlash = null, flashTimer;
+  function flashNext(c) { pendingFlash = c; clearTimeout(flashTimer); flashTimer = setTimeout(() => { pendingFlash = null; }, 4000); }
+  function animateNumbers() {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const flash = pendingFlash;
+    let flashed = false;
+    document.querySelectorAll('[data-anim]').forEach(el => {
+      const key = el.dataset.anim, to = Number(el.dataset.val) || 0;
+      const first = !(key in lastVals), from = first ? 0 : lastVals[key];
+      lastVals[key] = to;
+      if (el.closest('.hidden')) return;
+      if (reduce || from === to) { el.textContent = clp(to); return; }
+      if (flash && !first) {
+        el.classList.remove('fl-g', 'fl-r', 'fl-b'); void el.offsetWidth; el.classList.add('fl-' + flash); flashed = true;
+        setTimeout(() => el.classList.remove('fl-' + flash), 1800);
+      }
+      cancelAnimationFrame(el._raf);
+      const t0 = performance.now(), dur = first ? 1100 : 900;
+      el.textContent = clp(from);
+      const step = now => {
+        const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 3);
+        el.textContent = clp(Math.round(from + (to - from) * e));
+        if (t < 1) el._raf = requestAnimationFrame(step); else el.textContent = clp(to);
+      };
+      el._raf = requestAnimationFrame(step);
+    });
+    if (flashed) pendingFlash = null;
+  }
 
   // ====================== tooltip ======================
   const tip = $('tip');
@@ -2744,9 +2786,10 @@
   initSections();
 
   // ====================== versión + PWA ======================
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   // Historial de cambios (lo más nuevo arriba). Al publicar una versión, agrega una entrada aquí y sube version.json.
   const CHANGELOG = [
+    { v: '1.5.0', f: '2026-12-09', c: ['Los números principales se animan al entrar a la app.', 'Al guardar, los totales cambian con un destello: verde si es ingreso, rojo si es gasto, celeste si es inversión o ahorro.'] },
     { v: '1.4.0', f: '2026-12-09', c: ['Historial de cambios: toca la versión (abajo a la derecha).', 'Guardar es más rápido: el script devuelve solo lo que cambió, no todos los datos.', 'La contraseña se verifica más rápido después del primer ingreso.'] },
     { v: '1.3.0', f: '2026-12-09', c: ['Cambiar ancho (↔) y alto (↕) de cada sección en modo ordenar.', 'Secciones con scroll interno (alto mediano o grande).', 'Nuevo orden: Movimientos y Pagos fijos lado a lado bajo Gastos por categoría.'] },
     { v: '1.2.1', f: '2026-12-09', c: ['Indicador “Guardando…” que bloquea clics mientras Google responde.'] },
