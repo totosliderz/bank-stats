@@ -146,11 +146,15 @@ function procesarCorreos_(dias) {
       if (!hilos.length) break;
       hilos.forEach(hilo => hilo.getMessages().forEach(msg => {
         const id = msg.getId();
-        if (idsExistentes.has(id)) return;
-        const asunto = msg.getSubject(), cuerpo = msg.getPlainBody() || '', fechaCorreo = msg.getDate();
+        const asunto = msg.getSubject();
+        const esCopec = /Pago de cuentas/i.test(asunto);
+        if (idsExistentes.has(id) && !esCopec) return;   // Copec se re-revisa siempre (para corregir cargos de la tarjeta)
+        const fechaCorreo = msg.getDate();
+        let cuerpo = msg.getPlainBody() || '';
+        const html = () => textoDeHtml_(msg.getBody() || '');
 
         // ---- APV Banchile → hoja Inversiones ----
-        const apv = parsearBanchile(asunto, cuerpo, fechaCorreo);
+        const apv = parsearBanchile(asunto, cuerpo, fechaCorreo) || (/banchile|APV/i.test(asunto) ? parsearBanchile(asunto, html(), fechaCorreo) : null);
         if (apv) {
           const cuenta = (invDatos.map(r => String(r[2])).find(c => /APV/i.test(c))) || 'APV Banco de Chile';
           const dup = invDatos.concat(invNuevas).some(r => /APV/i.test(String(r[2])) && String(r[3]) === apv.tipo &&
@@ -161,36 +165,48 @@ function procesarCorreos_(dias) {
           return;
         }
 
-        // ---- Copec Pay o banco → hoja Movimientos ----
-        const mov = parsearCopec(asunto, cuerpo, fechaCorreo) || parsearCorreo(asunto, cuerpo, fechaCorreo);
-        if (!mov) return;
-        const fuente = mov.fuente || 'Correo';
-        const cat = categorizar(mov.descripcion, reglas);
-        if (!cat.categoria && !cat.fijo && mov.alias) {           // Copec: el alias ("CAE", "Luz"…) suele ser el nombre del fijo
-          const a = normalizar_(mov.alias);
-          const f = fijosNombres.find(n => normalizar_(n) === a || normalizar_(n).indexOf(a) === 0 || a.indexOf(normalizar_(n)) === 0);
-          if (f) cat.fijo = f;
-        }
-
-        // ¿Duplicado? mismo monto, ±N días, desde OTRA fuente (manual vs correo, Copec vs tarjeta)
-        if (typeof mov.monto === 'number') {
-          const cerca = e => e.fuente !== fuente && e.monto === mov.monto && Math.abs(e.fecha - mov.fecha) <= CONFIG.DIAS_DUPLICADO * 864e5;
-          const prev = existentes.find(cerca) || filas.map(f => ({ fecha: f[0], monto: f[2], fuente: f[8], nueva: f })).find(cerca);
+        // ---- Copec Pay: pago de cuentas (CAE, luz, agua…) ----
+        if (esCopec) {
+          const mov = parsearCopec(asunto, cuerpo, fechaCorreo) || parsearCopec(asunto, html(), fechaCorreo);
+          if (!mov) return;
+          const cat = clasificarCopec_(mov, reglas, fijosNombres);
+          const cerca = e => e.monto === mov.monto && Math.abs(e.fecha - mov.fecha) <= CONFIG.DIAS_DUPLICADO * 864e5;
+          const todos = existentes.concat(filas.map(f => ({ fecha: f[0], monto: f[2], fuente: f[8], nueva: f, row: f })));
+          if (todos.some(e => String(e.row[9]) === id)) return;                       // ya está registrado este mismo correo
+          const prev = todos.find(e => cerca(e) && e.fuente !== 'Copec Pay');
           if (prev) {
-            // Copec trae mejor detalle que la tarjeta: se lo pasa al cargo de la tarjeta
-            if (fuente === 'Copec Pay' && prev.fuente === 'Correo') {
-              const r = prev.nueva || prev.row;
+            // Si es el cargo de la tarjeta y aún no tiene el detalle de Copec, se lo pasa (aunque el script lo haya clasificado mal, ej. "Bencina")
+            if (prev.fuente === 'Correo' && !/^Copec Pay/.test(String(prev.row[7]))) {
+              const r = prev.row;
               if (!r[10]) r[10] = r[1];
-              r[1] = cat.alias || mov.descripcion; r[3] = cat.categoria; r[4] = cat.sub; r[5] = cat.fijo; r[7] = mov.medio;
-              if (prev.fila) enriquecidas.push(prev);
+              r[1] = mov.descripcion; r[3] = cat.categoria; r[4] = cat.sub; r[5] = cat.fijo; r[7] = mov.medio;
+              if (prev.fila && enriquecidas.indexOf(prev) < 0) enriquecidas.push(prev);
             }
-            nuevoIgnorado(id);
+            if (!idsExistentes.has(id)) nuevoIgnorado(id);
             return;
           }
+          if (idsExistentes.has(id)) return;
+          filas.push([mov.fecha, mov.descripcion, mov.monto, cat.categoria, cat.sub, cat.fijo, mov.tipo, mov.medio, 'Copec Pay', id, '']);
+          idsExistentes.add(id);
+          return;
         }
-        const fila = [mov.fecha, cat.alias || mov.descripcion, mov.monto, cat.categoria, cat.sub,
-                      cat.fijo, mov.tipo, mov.medio, fuente, id, cat.alias ? mov.descripcion : ''];
-        filas.push(fila);
+
+        // ---- Banco (tarjeta / transferencia) → hoja Movimientos ----
+        const mov = parsearCorreo(asunto, cuerpo, fechaCorreo);
+        if (!mov) return;
+        const fuente = 'Correo';
+        // Un cargo de tarjeta hecho a través de Copec Pay NO es bencina: queda pendiente hasta que llegue el correo de Copec con el detalle
+        const viaCopecPay = /COPEC\s*PAY|APP\s*COPEC|COPECAPP|SERVIPAG|PAGO\s*DE\s*CUENTAS/i.test(mov.descripcion);
+        const cat = viaCopecPay ? { categoria: '', sub: 'Copec Pay', fijo: '', alias: '' } : categorizar(mov.descripcion, reglas);
+
+        // ¿Duplicado? mismo monto, ±N días, desde OTRA fuente (registrado a mano, o ya llegó por Copec Pay)
+        if (typeof mov.monto === 'number') {
+          const cerca = e => e.fuente !== fuente && e.monto === mov.monto && Math.abs(e.fecha - mov.fecha) <= CONFIG.DIAS_DUPLICADO * 864e5;
+          const prev = existentes.find(cerca) || filas.map(f => ({ fecha: f[0], monto: f[2], fuente: f[8] })).find(cerca);
+          if (prev) { nuevoIgnorado(id); return; }
+        }
+        filas.push([mov.fecha, cat.alias || mov.descripcion, mov.monto, cat.categoria, cat.sub,
+                    cat.fijo, mov.tipo, mov.medio, fuente, id, cat.alias ? mov.descripcion : '']);
         idsExistentes.add(id);
       }));
       if (hilos.length < 100) break;
@@ -232,8 +248,50 @@ function parsearCopec(asunto, cuerpo, fechaCorreo) {
   return {
     fecha: fecha, descripcion: nombre.trim(), monto: parsearMonto_(mMonto[1], false),
     tipo: 'Pago de cuenta', medio: 'Copec Pay' + (metodo ? ' · ' + metodo.trim() : ''),
-    fuente: 'Copec Pay', alias: alias.trim(),
+    fuente: 'Copec Pay', alias: alias.trim(), comercio: comercio.trim(),
   };
+}
+
+/** Texto plano a partir del HTML del correo (por si el texto plano viene vacío o desordenado). */
+function textoDeHtml_(h) {
+  return String(h).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|tr|td|th|li|h\d)>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&#36;|&dollar;/gi, '$').replace(/&amp;/gi, '&')
+    .replace(/&aacute;/gi, 'á').replace(/&eacute;/gi, 'é').replace(/&iacute;/gi, 'í').replace(/&oacute;/gi, 'ó').replace(/&uacute;/gi, 'ú').replace(/&ntilde;/gi, 'ñ')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ');
+}
+
+// Palabras que identifican cada tipo de cuenta (se usan solo si ese fijo existe en tu hoja Fijos)
+const SINONIMOS_FIJOS = {
+  'CAE': ['CAE', 'CREDITO CON AVAL', 'COMISION INGRESA', 'INGRESA'],
+  'Luz': ['LUZ', 'ENEL', 'CGE', 'CHILQUINTA', 'SAESA', 'FRONTEL', 'ELECTRIC'],
+  'Aguas': ['AGUA', 'AGUAS', 'ESVAL', 'ESSBIO', 'NUEVOSUR', 'SMAPA'],
+  'Gas': ['GAS', 'METROGAS', 'ABASTIBLE', 'LIPIGAS', 'GASCO'],
+  'Movistar Internet': ['MOVISTAR', 'INTERNET', 'VTR', 'ENTEL', 'MUNDO'],
+  'WOM': ['WOM'],
+  'Gastos comunes': ['GASTO COMUN', 'GASTOS COMUNES', 'COMUNIDAD', 'EDIFICIO', 'CONDOMINIO'],
+  'Isapre': ['ISAPRE', 'CONSALUD', 'COLMENA', 'BANMEDICA', 'CRUZ BLANCA', 'NUEVA MASVIDA', 'VIDA TRES', 'FONASA'],
+  'Dividendo': ['DIVIDENDO', 'HIPOTECARIO'],
+  'TAG': ['AUTOPISTA', 'TAG', 'COSTANERA NORTE', 'VESPUCIO'],
+};
+
+/**
+ * Copec Pay solo paga cuentas: nunca es bencina. Busca primero a qué fijo corresponde por el alias
+ * (ej. "CAE"), luego por el comercio ("Cae Banco Itaú"), y recién después usa las Reglas.
+ */
+function clasificarCopec_(mov, reglas, fijosNombres) {
+  const textos = [mov.alias, mov.comercio, mov.descripcion].filter(Boolean);
+  for (const t of textos) {
+    const directo = fijosNombres.find(n => normalizar_(n).length >= 2 && coincide_(t, n));
+    if (directo) return { categoria: '', sub: 'Copec Pay', fijo: directo, alias: '' };
+    for (const n of fijosNombres) {
+      const clave = Object.keys(SINONIMOS_FIJOS).find(k => normalizar_(k) === normalizar_(n));
+      if (clave && coincide_(t, SINONIMOS_FIJOS[clave].join('|'))) return { categoria: '', sub: 'Copec Pay', fijo: n, alias: '' };
+    }
+  }
+  const c = categorizar(textos.join(' '), reglas);
+  if (c.fijo === 'Bencina' || /bencina/i.test(c.categoria)) return { categoria: 'Otros', sub: 'Pago de cuenta', fijo: '', alias: '' };
+  return { categoria: c.categoria || (c.fijo ? '' : 'Otros'), sub: c.sub || 'Pago de cuenta', fijo: c.fijo, alias: '' };
 }
 
 /** Banchile Inversiones — aporte (o rescate) de APV. Función pura. */

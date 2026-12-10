@@ -2805,9 +2805,10 @@
   initSections();
 
   // ====================== versión + PWA ======================
-  const APP_VERSION = '1.7.1';
+  const APP_VERSION = '1.7.2';
   // Historial de cambios (lo más nuevo arriba). Al publicar una versión, agrega una entrada aquí y sube version.json.
   const CHANGELOG = [
+    { v: '1.7.2', f: '2026-12-10', c: ['Copec Pay: el script lee mejor el correo (alias y comercio, también desde el HTML) y nunca lo clasifica como bencina. CAE, luz, agua, isapre, etc. van a su pago fijo.', 'Si el cargo de la tarjeta ya había entrado mal clasificado (ej. “COPEC” como Bencina), se corrige solo con el detalle de Copec en la siguiente revisión.'] },
     { v: '1.7.1', f: '2026-12-10', c: ['Comida cuenta como gasto fijo (Fixed costs) y no como guilt-free, en el reparto y en la torta.'] },
     { v: '1.7.0', f: '2026-12-10', c: ['Botón “Revisar correos ahora” en ⚙️ Ajustes.', '“Ordenar secciones” se movió a ⚙️ Ajustes.'] },
     { v: '1.6.0', f: '2026-12-10', c: ['El script ahora lee los pagos de cuentas de Copec Pay (CAE, luz, agua…) y los aportes de APV de Banchile (van solos a Inversiones).', 'Evita duplicados: si un pago ya existe (registrado a mano, o la misma compra llegó por la tarjeta y por Copec) con el mismo monto y ±2 días, no lo agrega de nuevo.', 'Al registrar un gasto a mano, avisa si ya hay uno igual.'] },
