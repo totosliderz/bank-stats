@@ -1,0 +1,4 @@
+# Archivos que Claude no necesita leer
+*.png
+apps-script/appsscript.json
+.git/

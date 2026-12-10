@@ -3,7 +3,7 @@
 Dashboard personal de finanzas. La página (este repo, en GitHub Pages) **no contiene datos**:
 los lee de mi Google Sheet a través de un Apps Script protegido con contraseña.
 
-- `index.html` — la app completa (mes, historial, inversiones, patrimonio, préstamos, metas).
+- `index.html` + `css/` + `js/` — la app (mes, historial, inversiones, patrimonio, préstamos, metas). Ver `CLAUDE.md` para la estructura.
 - `apps-script/Code.gs` — el script del Sheet. Se sube con `deploy-script.cmd` (clasp), sin copiar y pegar.
 - `sw.js` + `manifest.webmanifest` — para instalarla como app en el celular.
 - `version.json` — versión que muestra el banner inferior derecho.

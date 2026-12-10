@@ -221,7 +221,7 @@ function procesarCorreos_(dias) {
     hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, MOV_HEADERS.length).setValues(filas);
     hoja.getRange(2, 1, hoja.getLastRow() - 1, MOV_HEADERS.length).sort({ column: 1, ascending: false });
   }
-  props.setProperty('IGNORADOS', JSON.stringify(ignorados.slice(-400)));
+  props.setProperty('IGNORADOS', JSON.stringify(ignorados.slice(-250)));   // ~5 KB (límite de Google: 9 KB por propiedad)
   return filas.length + invNuevas.length;
 }
 
@@ -567,18 +567,19 @@ function crearMes(anio, mes) {
   const nombre = nombreHojaMes_(anio, mes - 1);
   const ui = (() => { try { return SpreadsheetApp.getUi(); } catch (e) { return null; } })();
   let h = ss.getSheetByName(nombre);
-  let manualPrevio = {}, ingresosPrevios = null;
+  let manualPrevio = {}, ingresosPrevios = null, viejo = null;
   if (h) {
     if (ui) {
       const r = ui.alert(`La hoja ${nombre} ya existe`,
-        '¿Regenerarla? Se mantienen los montos manuales, ingresos e inversiones que escribiste.',
+        '¿Regenerarla?\n\nSe conservan: ingresos, montos manuales de fijos y todo lo que tengas desde la columna U hacia la derecha (notas, cálculos propios).\nSe rehace: el resto de la hoja (fórmulas, formato y gráficos).',
         ui.ButtonSet.YES_NO);
       if (r !== ui.Button.YES) return;
     }
     // Guardar lo que el usuario escribió a mano
     h.getRange('H5:K40').getValues().forEach(f => { if (f[0] && f[3] !== '') manualPrevio[f[0]] = f[3]; });
     ingresosPrevios = h.getRange('R5:R6').getValues();
-    ss.deleteSheet(h);
+    viejo = h;
+    viejo.setName(nombre + ' (anterior)');   // se borra al final, después de copiar lo tuyo
   } else {
     // Mes nuevo: parte con los ingresos del mes anterior (después los ajustas)
     const ant = ss.getSheetByName(nombreHojaMes_(new Date(anio, mes - 2, 1).getFullYear(), new Date(anio, mes - 2, 1).getMonth()));
@@ -716,6 +717,15 @@ function crearMes(anio, mes) {
 
   h.setFrozenRows(4);
   adaptarFormulasAlIdioma_(h);
+  if (viejo) {
+    // Lo que escribiste desde la columna U en adelante se copia tal cual a la hoja nueva
+    const cols = Math.max(viejo.getMaxColumns() - 20, 0), filas = Math.max(viejo.getLastRow(), 1);
+    if (cols > 0) {
+      if (h.getMaxColumns() < viejo.getMaxColumns()) h.insertColumnsAfter(h.getMaxColumns(), viejo.getMaxColumns() - h.getMaxColumns());
+      viejo.getRange(1, 21, filas, cols).copyTo(h.getRange(1, 21));
+    }
+    ss.deleteSheet(viejo);
+  }
   SpreadsheetApp.flush();
   return h;
 }
@@ -757,25 +767,38 @@ function definirContrasena() {
   ui.alert('Contraseña guardada ✓\n\nEntra a la página y escríbela. Los dispositivos con la contraseña anterior tendrán que volver a entrar.');
 }
 
-/** true si la contraseña es correcta. Bloquea 15 min tras 10 fallos. */
+/**
+ * true si la contraseña es correcta.
+ * Protección contra adivinar: tras 10 intentos fallidos se bloquean los ingresos NUEVOS por 1 min,
+ * y cada fallo extra duplica la espera (2, 4, 8… hasta 15 min). Los dispositivos que ya entraron
+ * en las últimas 6 h siguen funcionando aunque haya bloqueo (así nadie puede dejarte afuera).
+ */
 function autorizado_(pass) {
   const props = PropertiesService.getScriptProperties();
   const salt = props.getProperty('PASS_SALT'), hash = props.getProperty('PASS_HASH');
   if (!salt || !hash || typeof pass !== 'string' || !pass) return false;
   const cache = CacheService.getScriptCache();
-  const fallos = Number(cache.get('fallos') || 0);
-  if (fallos >= 10) throw new Error('bloqueado');
   const k = 'ok_' + Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, hash + '|' + pass, Utilities.Charset.UTF_8)
     .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('').slice(0, 40);
-  if (cache.get(k)) return true;                       // verificada hace poco (más rápido)
-  if (hashPass_(salt, pass) === hash) { cache.put(k, '1', 21600); return true; }
-  cache.put('fallos', String(fallos + 1), 900);
+  if (cache.get(k)) { cache.put(k, '1', 21600); return true; }      // dispositivo ya verificado: pasa siempre
+
+  const hasta = Number(cache.get('bloqueo_hasta') || 0);
+  if (Date.now() < hasta) { const e = new Error('bloqueado'); e.espera = Math.ceil((hasta - Date.now()) / 1000); throw e; }
+
+  if (hashPass_(salt, pass) === hash) { cache.put(k, '1', 21600); cache.remove('fallos'); return true; }
+
+  const fallos = Number(cache.get('fallos') || 0) + 1;
+  cache.put('fallos', String(fallos), 3600);
+  if (fallos >= 10) {
+    const seg = Math.min(900, 60 * Math.pow(2, fallos - 10));
+    cache.put('bloqueo_hasta', String(Date.now() + seg * 1000), seg + 5);
+  }
   return false;
 }
 
 function checkAuth_(pass) {
   try { return autorizado_(pass) ? null : { ok: false, error: 'unauthorized' }; }
-  catch (e) { return { ok: false, error: 'locked' }; }
+  catch (e) { return { ok: false, error: 'locked', espera: e.espera || 60 }; }
 }
 
 function doGet(e) {
@@ -964,26 +987,41 @@ function guardarConfig_(ss, clave, valor) {
   h.getRange(fila, 1, 1, 2).setValues([[clave, JSON.stringify(valor)]]);
 }
 
+/**
+ * Entrada de la web. Cualquier error se devuelve como JSON {ok:false, error} (nunca la página de error de Google),
+ * para que la web pueda mostrar un mensaje claro.
+ */
 function doPost(e) {
+  try {
+    return doPostSeguro_(e);
+  } catch (err) {
+    console.error(err && err.stack || err);
+    return json_({ ok: false, error: 'Error en el script: ' + (err && err.message || err) });
+  }
+}
+
+function doPostSeguro_(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'JSON inválido' }); }
   const denegado = checkAuth_(body.pass);
   if (denegado) return json_(denegado);
   if (body.action === 'get') return json_(exportarDatos_());
 
+  // Un guardado a la vez (evita pisarse). Si hay otro en curso por más de 20 s, avisa en vez de fallar.
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  if (!lock.tryLock(20000)) return json_({ ok: false, error: 'Hay otro guardado en curso. Intenta de nuevo en unos segundos.' });
   try {
     const ss = SpreadsheetApp.getActive();
 
     if (body.action === 'config') {
-      if (['presupuestos', 'vencimientos', 'layout'].indexOf(body.clave) < 0) return json_({ ok: false, error: 'Clave inválida' });
+      if (['presupuestos', 'vencimientos', 'layout', 'categorias'].indexOf(body.clave) < 0) return json_({ ok: false, error: 'Clave inválida' });
       guardarConfig_(ss, body.clave, body.valor || {});
       return json_(respuesta_({ config: leerConfig_(ss) }));
     }
 
     if (body.action === 'checkMail') { const n = procesarCorreos_(CONFIG.DIAS_REVISION); return json_(Object.assign(exportarDatos_(), { ok: true, nuevos: n })); }
     if (body.action === 'addMov') return json_(agregarMovimiento_(ss, body.item || {}));
+    if (body.action === 'saveCats') return json_(guardarCategorias_(ss, body));
     if (body.action === 'setIngresos') return json_(guardarIngresos_(ss, body));
     if (body.action === 'setFijoMes') return json_(guardarFijoMes_(ss, body));
     if (body.action === 'saveFijos') return json_(guardarTiposFijos_(ss, body));
@@ -1361,4 +1399,36 @@ function guardarTiposFijos_(ss, b) {
   const claves = [...new Set([b.mes, Utilities.formatDate(hoy, CONFIG.ZONA, 'yyyy-MM')].filter(Boolean))];
   claves.forEach(c => { const m = c.split('-'); if (ss.getSheetByName(nombreHojaMes_(+m[0], +m[1] - 1))) crearMes(+m[0], +m[1]); });
   return respuesta_({ fijosConfig: leerFijosConfig_(ss), meses: leerMeses_(ss, claves) });
+}
+
+
+// ============================ CATEGORÍAS EDITABLES ============================
+/** Guarda la lista de categorías y aplica renombres en Movimientos, Reglas y presupuestos. */
+function guardarCategorias_(ss, b) {
+  const lista = (Array.isArray(b.lista) ? b.lista : []).map(x => String(x).trim().slice(0, 30)).filter(Boolean);
+  if (!lista.length) return { ok: false, error: 'La lista está vacía' };
+  const renames = (Array.isArray(b.renames) ? b.renames : []).filter(r => r && r.de && r.a && r.de !== r.a)
+    .map(r => ({ de: String(r.de), a: String(r.a).trim().slice(0, 30) }));
+  const mapa = {}; renames.forEach(r => mapa[r.de] = r.a);
+  if (renames.length) {
+    const hm = ss.getSheetByName(CONFIG.HOJA_MOV);
+    if (hm && hm.getLastRow() > 1) {
+      const rg = hm.getRange(2, 4, hm.getLastRow() - 1, 1), v = rg.getValues();
+      rg.setValues(v.map(r => [mapa[r[0]] || r[0]]));
+    }
+    const hr = ss.getSheetByName(CONFIG.HOJA_REGLAS);
+    if (hr && hr.getLastRow() > 1) {
+      const rg = hr.getRange(2, 2, hr.getLastRow() - 1, 1), v = rg.getValues();
+      rg.setValues(v.map(r => [mapa[r[0]] || r[0]]));
+    }
+    const cfg = leerConfig_(ss);
+    if (cfg.presupuestos) {
+      const p = {}; Object.keys(cfg.presupuestos).forEach(k => p[mapa[k] || k] = cfg.presupuestos[k]);
+      guardarConfig_(ss, 'presupuestos', p);
+    }
+  }
+  guardarConfig_(ss, 'categorias', lista);
+  const patch = { config: leerConfig_(ss) };
+  if (renames.length) { patch.movimientos = leerMovimientos_(ss); patch.reglas = leerReglasWeb_(ss); }
+  return respuesta_(patch);
 }
