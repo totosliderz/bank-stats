@@ -31,6 +31,7 @@ const CONFIG = {
     'from:banchile.cl subject:(APV OR "Aporte" OR "Rescate")',
   ],
   DIAS_DUPLICADO: 2,
+  INV_DESDE: '2026-12-01',   // movimientos "Inversión" desde esta fecha generan su aporte en la hoja Inversiones
   CATS_ESENCIALES: ['Comida'],   // categorías variables que cuentan como "Fixed costs" (no guilt-free)       // mismo monto dentro de ±N días desde otra fuente = duplicado
   DIAS_REVISION: 7,        // cada ejecución mira los últimos N días
   DIAS_HISTORICO: 120,     // para "Importar histórico"
@@ -225,7 +226,7 @@ function procesarCorreos_(dias) {
   }
   props.setProperty('IGNORADOS', JSON.stringify(ignorados.slice(-250)));   // ~5 KB (límite de Google: 9 KB por propiedad)
   // Movimientos detectados como "Inversión" (BTG, Racional…) → aporte en la hoja Inversiones
-  sincronizarInvMovs_(ss, filas.concat(enriquecidas.map(e => e.row)));
+  sincronizarInvMovs_(ss);
   return filas.length + invNuevas.length;
 }
 
@@ -1233,7 +1234,8 @@ function agregarMovimiento_(ss, it) {
   h.getRange(h.getLastRow() + 1, 1, 1, MOV_HEADERS.length).setValues([fila]);
   h.getRange(2, 1, h.getLastRow() - 1, MOV_HEADERS.length).sort({ column: 1, ascending: false });
   const p = { movAdd: movimientoDeFila_(fila, 0) };
-  if (sincronizarInvMovs_(ss, [fila])) patchInv_(ss, p, [fila]);
+  const mi = sincronizarInvMovs_(ss);
+  if (mi.length) patchInv_(ss, p, mi);
   return respuesta_(p, { id: id });
 }
 
@@ -1249,7 +1251,6 @@ function categorizarDesdeWeb_(ss, b) {
   const cat = String(b.cat || ''), sub = String(b.sub || ''), fijo = String(b.fijo || '');
   const alias = String(b.alias || '').trim().slice(0, 80);
   const r = h.getRange(fila, 1, 1, 11).getValues()[0];
-  const tocadas = [r];   // filas cuya categoría cambió (para sincronizar Inversiones)
   r[3] = cat; r[4] = sub; r[5] = fijo;
   if (alias) { if (!r[10]) r[10] = r[1]; r[1] = alias; }
   h.getRange(fila, 1, 1, 11).setValues([r]);
@@ -1271,7 +1272,7 @@ function categorizarDesdeWeb_(ss, b) {
       const datos = rango.getValues();
       datos.forEach(f => {
         if (coincide_(f[10] || f[1], patron)) {
-          f[3] = cat; f[4] = sub; f[5] = fijo; tocadas.push(f);
+          f[3] = cat; f[4] = sub; f[5] = fijo;
           if (alias) { if (!f[10]) f[10] = f[1]; f[1] = alias; }
           n++;
         }
@@ -1283,46 +1284,66 @@ function categorizarDesdeWeb_(ss, b) {
   const p = { reglas: leerReglasWeb_(ss) };
   if (n) p.movimientos = leerMovimientos_(ss);
   else p.movUpd = movimientoDeFila_(h.getRange(fila, 1, 1, 11).getValues()[0], fila);
-  if (sincronizarInvMovs_(ss, tocadas)) patchInv_(ss, p, tocadas);
+  const mi = sincronizarInvMovs_(ss);
+  if (mi.length) patchInv_(ss, p, mi);
   return respuesta_(p, { aplicados: n });
 }
 
 /**
  * Movimientos con categoría "Inversión" → aporte en la hoja Inversiones (ID "mv:<id del movimiento>").
- * Recibe filas de Movimientos (arrays de 11 columnas). Si la fila es Inversión y aún no tiene su aporte, lo crea
- * (salvo que ya haya un aporte igual registrado a mano: mismo monto ±N días). Si dejó de ser Inversión, lo quita.
- * Devuelve true si cambió la hoja Inversiones.
+ * Sincroniza TODO (desde CONFIG.INV_DESDE): cada movimiento Inversión tiene su aporte, y los "mv:" cuyo
+ * movimiento se borró o cambió de categoría se quitan. Si ya hay un aporte igual que no viene de un movimiento
+ * (registrado a mano, o el APV leído del correo de Banchile: mismo monto ±N días), ese lo cubre y no se duplica.
+ * Cada aporte cubre a UN solo movimiento (dos inversiones del mismo monto el mismo día cuentan las dos).
+ * Devuelve los meses ("yyyy-MM") que cambiaron.
  */
-function sincronizarInvMovs_(ss, filasMov) {
-  const filas = filasMov.filter(r => r[9] && !/^fila:/.test(String(r[9])));
-  if (!filas.length) return false;
+function sincronizarInvMovs_(ss) {
+  const hm = ss.getSheetByName(CONFIG.HOJA_MOV);
+  const movs = hm && hm.getLastRow() > 1 ? hm.getRange(2, 1, hm.getLastRow() - 1, 11).getValues() : [];
+  const desde = new Date(CONFIG.INV_DESDE + 'T00:00:00');
+  const dia = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const quieren = movs.filter(r => r[3] === 'Inversión' && r[9] && !/^fila:/.test(String(r[9])) &&
+    r[0] instanceof Date && r[0] >= desde && typeof r[2] === 'number' && r[2] > 0)
+    .sort((a, b) => a[0] - b[0]);
+
   const hInv = crearTabla_(ss, 'Inversiones');
   const inv = hInv.getLastRow() > 1 ? hInv.getRange(2, 1, hInv.getLastRow() - 1, 6).getValues() : [];
   const ids = inv.map(r => String(r[0]));
-  const nuevas = [], quitar = [];
-  filas.forEach(r => {
-    const invId = 'mv:' + r[9], i = ids.indexOf(invId);
-    if (r[3] === 'Inversión') {
-      if (i >= 0 || !(r[0] instanceof Date) || typeof r[2] !== 'number') return;
-      const dia = new Date(r[0].getFullYear(), r[0].getMonth(), r[0].getDate());
-      const dup = inv.concat(nuevas).some(x => x[3] === 'Aporte' && Number(x[4]) === r[2] && x[1] instanceof Date &&
-        Math.abs(x[1] - dia) <= CONFIG.DIAS_DUPLICADO * 864e5);
-      if (dup) return;
-      nuevas.push([invId, dia, String(r[4] || r[1]).trim() || 'Inversión', 'Aporte', r[2], 'Movimiento · ' + String(r[1]).slice(0, 150)]);
-      ids.push(invId);
-    } else if (i >= 0) quitar.push(i + 2);
+  const idsQuieren = new Set(quieren.map(r => 'mv:' + r[9]));
+  const usados = new Set();   // aportes (no "mv:") que ya cubren a un movimiento
+  const norm = x => normalizar_(String(x || ''));
+  const nuevas = [], meses = new Set();
+  const clave = d => Utilities.formatDate(d, CONFIG.ZONA, 'yyyy-MM');
+
+  quieren.forEach(r => {
+    const invId = 'mv:' + r[9];
+    if (ids.indexOf(invId) >= 0) return;   // ya tiene su aporte
+    const d = dia(r[0]), texto = norm(r[4] + ' ' + r[1] + ' ' + r[10]);
+    const cands = inv.map((x, i) => ({ x, i })).filter(({ x, i }) => !usados.has(i) && !/^mv:/.test(String(x[0])) &&
+      x[3] === 'Aporte' && Number(x[4]) === r[2] && x[1] instanceof Date && Math.abs(dia(x[1]) - d) <= CONFIG.DIAS_DUPLICADO * 864e5);
+    if (cands.length) {
+      // prefiere el de la misma cuenta (ej. "APV" con el APV de Banchile), y si no, el de fecha más cercana
+      const parecida = c => { const n = norm(c.x[2]); return n && (texto.indexOf(n) >= 0 || n.split(' ').some(w => w.length >= 3 && texto.indexOf(w) >= 0)); };
+      cands.sort((a, b) => (parecida(b) - parecida(a)) || (Math.abs(dia(a.x[1]) - d) - Math.abs(dia(b.x[1]) - d)));
+      usados.add(cands[0].i);
+      return;
+    }
+    nuevas.push([invId, d, String(r[4] || r[1]).trim() || 'Inversión', 'Aporte', r[2], 'Movimiento · ' + String(r[1]).slice(0, 150)]);
+    meses.add(clave(d));
   });
+
+  const quitar = [];
+  inv.forEach((x, i) => { if (/^mv:/.test(ids[i]) && !idsQuieren.has(ids[i])) { quitar.push(i + 2); if (x[1] instanceof Date) meses.add(clave(x[1])); } });
   quitar.sort((a, b) => b - a).forEach(f => hInv.deleteRow(f));
   if (nuevas.length) hInv.getRange(hInv.getLastRow() + 1, 1, nuevas.length, 6).setValues(nuevas);
-  return !!(nuevas.length || quitar.length);
+  return [...meses];
 }
 
 /** Agrega al patch las inversiones y los meses tocados (para que la web los vea al tiro). */
-function patchInv_(ss, p, filasMov) {
-  const claves = [...new Set(filasMov.filter(r => r[0] instanceof Date).map(r => Utilities.formatDate(r[0], CONFIG.ZONA, 'yyyy-MM')))];
+function patchInv_(ss, p, claves) {
   SpreadsheetApp.flush();   // que la hoja del mes recalcule "Aportes − retiros" antes de leerla
   p.inversiones = leerInversiones_(ss);
-  if (claves.length) p.meses = leerMeses_(ss, claves);
+  p.meses = Object.assign(p.meses || {}, leerMeses_(ss, claves));
   return p;
 }
 
@@ -1338,11 +1359,10 @@ function borrarMovimiento_(ss, id) {
     if (borrados.indexOf(gmId) < 0) borrados.push(gmId);
     props.setProperty('BORRADOS', JSON.stringify(borrados.slice(-350)));   // ~7 KB (límite: 9 KB por propiedad)
   }
-  const r = h.getRange(fila, 1, 1, 11).getValues()[0];
   h.deleteRow(fila);
   const p = { movDel: id };
-  r[3] = '';   // ya no existe: si tenía aporte en Inversiones, se quita
-  if (sincronizarInvMovs_(ss, [r])) patchInv_(ss, p, [r]);
+  const mi = sincronizarInvMovs_(ss);   // si tenía aporte en Inversiones, se quita
+  if (mi.length) patchInv_(ss, p, mi);
   return respuesta_(p);
 }
 

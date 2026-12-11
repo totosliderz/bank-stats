@@ -94,9 +94,11 @@ function renderInvest() {
   const icon = { 'Aporte': '➕', 'Retiro': '➖', 'Saldo final': '🏁', 'Saldo inicial': '🚩' };
   $('invRegs').innerHTML = regs.map(r => `<div class="reg"><span>${icon[r.tipo] || '•'}</span>
     <div class="d">${esc(r.cuenta)} · ${esc(r.tipo)}<div class="m">${r.fecha.split('-').reverse().join('/')}${r.nota ? ' · ' + esc(r.nota) : ''}</div></div>
-    <span class="money">${clp(r.monto)}</span><button class="x" data-id="${esc(r.id)}" title="Borrar" aria-label="Borrar">✕</button></div>`).join('')
+    <span class="money">${clp(r.monto)}</span>${/^mv:/.test(r.id)
+      ? '<span class="x" title="Viene de un movimiento con categoría Inversión: para quitarlo, cambia su categoría o bórralo en Movimientos" style="cursor:help">🔗</span>'
+      : `<button class="x" data-id="${esc(r.id)}" title="Borrar" aria-label="Borrar">✕</button>`}</div>`).join('')
     || '<div class="empty">Sin registros este mes.</div>';
-  $('invRegs').querySelectorAll('.x').forEach(b => b.onclick = () => invDelete(b.dataset.id));
+  $('invRegs').querySelectorAll('button.x').forEach(b => b.onclick = () => invDelete(b.dataset.id));
 
   // tabla
   const ms = IM.months.slice(-12);
