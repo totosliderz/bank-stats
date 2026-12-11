@@ -11,7 +11,11 @@ const TIPO_HELP = {
 };
 
 
+// Cuentas que son la misma con distinto nombre (igual que cuentaInv_ en el script)
+const cuentaInv = n => /copec/i.test(n || '') ? 'COPEC Pay' : n;
+
 function investModel() {
+  (data.inversiones || []).forEach(r => { r.cuenta = r.nombre = cuentaInv(r.cuenta || r.nombre); });
   const regs = (data.inversiones || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
   if (!regs.length) return { months: [curKey()], accounts: [], byMonth: { [curKey()]: { accs: {}, tot: emptyTot() } } };
   const accounts = [...new Set(regs.map(r => r.cuenta))];

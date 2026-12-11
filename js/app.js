@@ -2,9 +2,10 @@
 // (Toto's Bank Stats — los archivos se cargan en el orden de index.html y comparten variables globales)
 
 // ====================== versión + PWA ======================
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.2.2';
 // Historial de cambios (lo más nuevo arriba). Al publicar una versión, agrega una entrada aquí y sube version.json.
 const CHANGELOG = [
+  { v: '2.2.2', f: '2026-12-11', c: ['Inversiones: todas las variantes de Copec (“Copec”, “COPEC PAY”, “Copec Pay”…) se juntan en una sola cuenta, “COPEC Pay”.'] },
   { v: '2.2.1', f: '2026-12-11', c: ['Arreglado: dos inversiones del mismo monto en días cercanos (ej. Copec y BTG) contaban como una sola en “Invertido”.', 'Ahora todos los movimientos Inversión desde diciembre 2026 tienen su aporte en Inversiones, también los que ya estaban (se ponen al día en la próxima revisión de correos). Los que vienen de un movimiento se ven con 🔗.'] },
   { v: '2.2.0', f: '2026-12-11', c: ['Un movimiento de categoría Inversión (detectado del correo, registrado a mano o recategorizado) crea al tiro su aporte en la pestaña Inversiones y suma a “Invertido”. La cuenta es la subcategoría (ej. BTG Pactual).', 'Si cambias su categoría o lo borras, el aporte se quita. Si ya habías registrado ese aporte a mano (mismo monto ±2 días), no se duplica.'] },
   { v: '2.1.0', f: '2026-12-11', c: ['Ahora puedes borrar cualquier movimiento, también los que llegaron solos por correo. Los que borras no se vuelven a importar.'] },

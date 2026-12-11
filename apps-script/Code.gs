@@ -970,7 +970,10 @@ function leerTabla_(ss, tabla) {
     }));
 }
 // Compatibilidad: la web espera "cuenta" en inversiones
-function leerInversiones_(ss) { return leerTabla_(ss, 'Inversiones').map(x => Object.assign({ cuenta: x.nombre }, x)); }
+function leerInversiones_(ss) { return leerTabla_(ss, 'Inversiones').map(x => { x.nombre = cuentaInv_(x.nombre); return Object.assign({ cuenta: x.nombre }, x); }); }
+// Nombres de cuenta que se juntan en uno solo (ej. "Copec", "COPEC PAY", "Copec Pay" → "COPEC Pay")
+const CUENTAS_INV_ = [[/copec/i, 'COPEC Pay']];
+function cuentaInv_(nombre) { const n = String(nombre || '').trim(); const c = CUENTAS_INV_.find(([re]) => re.test(n)); return c ? c[1] : n; }
 
 function leerConfig_(ss) {
   const h = ss.getSheetByName(HOJA_CONFIG);
@@ -1042,7 +1045,7 @@ function doPostSeguro_(e) {
       const it = body.item || {};
       const m = String(it.fecha || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
       const monto = Number(it.monto);
-      const nombre = String(it.nombre || it.cuenta || '').trim();
+      const nombre = tabla === 'Inversiones' ? cuentaInv_(it.nombre || it.cuenta) : String(it.nombre || it.cuenta || '').trim();
       if (!m) return json_({ ok: false, error: 'Fecha inválida' });
       if (!nombre || nombre.length > 60) return json_({ ok: false, error: 'Nombre inválido' });
       if (t.tipos.indexOf(it.tipo) < 0) return json_({ ok: false, error: 'Tipo inválido' });
@@ -1308,6 +1311,9 @@ function sincronizarInvMovs_(ss) {
 
   const hInv = crearTabla_(ss, 'Inversiones');
   const inv = hInv.getLastRow() > 1 ? hInv.getRange(2, 1, hInv.getLastRow() - 1, 6).getValues() : [];
+  // Junta en la hoja los nombres de cuenta que son la misma (ej. variantes de Copec → "COPEC Pay")
+  const colCuenta = inv.map(x => [cuentaInv_(x[2])]);
+  if (colCuenta.some((c, i) => c[0] !== String(inv[i][2]))) { hInv.getRange(2, 3, inv.length, 1).setValues(colCuenta); colCuenta.forEach((c, i) => inv[i][2] = c[0]); }
   const ids = inv.map(r => String(r[0]));
   const idsQuieren = new Set(quieren.map(r => 'mv:' + r[9]));
   const usados = new Set();   // aportes (no "mv:") que ya cubren a un movimiento
@@ -1328,7 +1334,7 @@ function sincronizarInvMovs_(ss) {
       usados.add(cands[0].i);
       return;
     }
-    nuevas.push([invId, d, String(r[4] || r[1]).trim() || 'Inversión', 'Aporte', r[2], 'Movimiento · ' + String(r[1]).slice(0, 150)]);
+    nuevas.push([invId, d, cuentaInv_(r[4] || r[1]) || 'Inversión', 'Aporte', r[2], 'Movimiento · ' + String(r[1]).slice(0, 150)]);
     meses.add(clave(d));
   });
 
