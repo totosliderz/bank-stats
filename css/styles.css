@@ -369,6 +369,8 @@ body.arranging .mover { display: flex; }
 .card.h-m { max-height: 540px; } .card.h-l { max-height: 820px; }
 .card.h-m > h2, .card.h-l > h2 { position: sticky; top: -16px; z-index: 3; background: var(--surface-1); margin: -16px -16px 12px; padding: 16px 16px 8px; }
 body.arranging .card.h-m, body.arranging .card.h-l { overflow-y: hidden; }
+/* dedo en el borde lateral (celular): la caja no scrollea y el gesto mueve la página (ver ui.js) */
+.card.h-m.edge-pass, .card.h-l.edge-pass { overflow-y: hidden; overscroll-behavior: auto; }
 .arrange-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 45; display: none;
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 8px 8px 8px 14px; gap: 10px; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; }
 body.arranging .arrange-bar { display: flex; }

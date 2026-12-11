@@ -6,7 +6,7 @@
 | Movimientos | Fecha · Descripción · Monto · Categoría · Subcategoría · Fijo · Tipo · Medio · Fuente (Correo/Copec Pay/Manual) · ID · Original |
 | Reglas | Patrón (`A\|B`) · Categoría · Subcategoría · Fijo · Mostrar como |
 | Fijos | Nombre · Emoji · Grupo · Monto manual por defecto |
-| Inversiones | ID · Fecha · Cuenta · Tipo (Aporte/Retiro/Saldo inicial/Saldo final) · Monto · Nota |
+| Inversiones | ID · Fecha · Cuenta · Tipo (Aporte/Retiro/Saldo inicial/Saldo final) · Monto · Nota. ID `gm:<correo>` = APV Banchile; `mv:<id mov>` = aporte creado desde un movimiento "Inversión" (`sincronizarInvMovs_`: al detectar, agregar, recategorizar o borrar) |
 | Prestamos | ID · Fecha · Persona · Tipo (Presté/Me devolvió/Me prestaron/Devolví) · Monto · Nota |
 | Activos | ID · Fecha · Item · Tipo (Activo/Deuda) · Valor · Nota (último valor por ítem) |
 | Metas | ID · Fecha · Meta · Tipo (Meta = definición [fecha objetivo, monto objetivo, nota = emoji] / Abono / Retiro) · Monto · Nota |
@@ -19,7 +19,7 @@ Categorías del sistema: `Ingreso`, `Inversión`, `Ignorar` (no cuentan como gas
 ## API (`doPost`, body JSON con `pass`)
 - `get` → todos los datos (`exportarDatos_`).
 - Respuestas de escritura: `{ ok, patch }` con solo lo que cambió; la web lo mezcla en `applyData` (`movAdd`, `movDel`, `movUpd`, `meses` parciales o colecciones completas).
-- `addMov {item}` · `deleteMov {id}` (solo fuente Manual) · `categorize {id, cat, sub, fijo, patron, alias, aplicarAnteriores}`
+- `addMov {item}` · `deleteMov {id}` (cualquier fuente; si vino de un correo, su id queda en la propiedad `BORRADOS` y no se reimporta) · `categorize {id, cat, sub, fijo, patron, alias, aplicarAnteriores}`
 - `add {tabla, item}` · `delete {tabla, id | ids}` — tablas: Inversiones, Prestamos, Activos, Metas, Cuotas
 - `config {clave, valor}` — presupuestos, vencimientos, layout, categorias
 - `setIngresos {mes, month, extra}` · `setFijoMes {mes, items:[{nombre, monto}]}` · `saveFijos {mes, lista}` · `saveCats {lista, renames}`

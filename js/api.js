@@ -23,9 +23,30 @@ async function apiPost(body) {
   if (txt) busy(true, txt);
   try { return await _apiPost(body); } finally { if (txt) busy(false); }
 }
+// Demo: igual que el script, un movimiento "Inversión" tiene su aporte en Inversiones (id "mv:<id>")
+function demoSyncInv(movs) {
+  const inv = data.inversiones = data.inversiones || [];
+  movs.forEach(m => {
+    const id = 'mv:' + m.id, i = inv.findIndex(x => x.id === id);
+    if (m.cat === 'Inversión' && i < 0 && !m.borrado) {
+      const nombre = (m.sub || m.desc || 'Inversión').trim();
+      inv.push({ id, fecha: m.fecha.slice(0, 10), nombre, cuenta: nombre, tipo: 'Aporte', monto: m.monto, nota: 'Movimiento · ' + m.desc });
+    } else if ((m.cat !== 'Inversión' || m.borrado) && i >= 0) inv.splice(i, 1);
+  });
+}
 async function _apiPost(body) {
   dataVer++;
   if (cfg.demo) {  // demo: solo en memoria
+    const r = _demoPost(body);
+    if (body.action === 'addMov') demoSyncInv([data.movimientos[data.movimientos.length - 1]]);
+    if (body.action === 'categorize') demoSyncInv(data.movimientos.filter(m => m.id === body.id ||
+      (body.patron && body.aplicarAnteriores && coincide(m.original || m.desc, body.patron))));
+    return r;
+  }
+  return _realPost(body);
+}
+function _demoPost(body) {
+  {
     if (body.action === 'addMov') { const it = body.item; data.movimientos.push({ id: 'demo' + Date.now(), fecha: it.fecha.length === 10 ? it.fecha + 'T12:00' : it.fecha, desc: it.desc, monto: it.monto, moneda: 'CLP', cat: it.cat || '', sub: it.sub || '', fijo: it.fijo || '', tipo: 'Manual', medio: it.medio || 'Manual', fuente: 'Manual', original: '' }); return { ...data, ok: true }; }
     if (body.action === 'setIngresos') {
       const m = data.meses[body.mes] = data.meses[body.mes] || { hoja: '', fijos: [], ingresos: {}, inversion: {} };
@@ -52,7 +73,7 @@ async function _apiPost(body) {
       if (data.config.presupuestos) { const p2 = {}; Object.keys(data.config.presupuestos).forEach(k => p2[mapa[k] || k] = data.config.presupuestos[k]); data.config.presupuestos = p2; }
       return { ...data, ok: true };
     }
-    if (body.action === 'deleteMov') { data.movimientos = data.movimientos.filter(m => m.id !== body.id); return { ...data, ok: true }; }
+    if (body.action === 'deleteMov') { demoSyncInv([{ id: body.id, borrado: true }]); data.movimientos = data.movimientos.filter(m => m.id !== body.id); return { ...data, ok: true }; }
     if (body.action === 'categorize') {
       const apply = m => { m.cat = body.cat; m.sub = body.sub; m.fijo = body.fijo; if (body.alias) { if (!m.original) m.original = m.desc; m.desc = body.alias; } };
       const mv = data.movimientos.find(m => m.id === body.id); if (mv) apply(mv);
@@ -70,6 +91,8 @@ async function _apiPost(body) {
     if (body.action === 'config') { data.config = data.config || {}; data.config[body.clave] = body.valor; }
     return { ...data, ok: true };
   }
+}
+async function _realPost(body) {
   const r = await fetchJSON(cfg.url, { pass: cfg.pass, ...body }, body.action === 'checkMail' || body.action === 'saveFijos' ? 90000 : 30000);
   if (!r.ok && (r.error === 'unauthorized' || r.error === 'locked')) { cfg.pass = ''; store.set(LS.cfg, cfg); closeSheet(); showLogin(r.error === 'locked' ? msgBloqueo(r) : 'Vuelve a entrar con tu contraseña.'); }
   if (!r.ok) throw new Error(r.error === 'unauthorized' ? 'Contraseña incorrecta' : r.error);

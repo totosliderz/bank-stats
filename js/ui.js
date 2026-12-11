@@ -91,3 +91,22 @@ $('btnDemo').onclick = () => {
   if (cfg.demo) { cfg.demo = false; store.set(LS.cfg, cfg); return load('reset'); }
   cfg.demo = true; store.set(LS.cfg, cfg); load('reset');
 };
+
+// ====================== scroll en celular: los bordes de las secciones con scroll mueven la página ======================
+// En las secciones con alto fijo (Movimientos, etc.) solo el centro scrollea la caja; si el dedo parte cerca de
+// un borde lateral, la caja se "suelta" durante ese gesto y se mueve la página completa.
+(() => {
+  const BORDE = 0.22; // fracción del ancho de cada lado que scrollea la página
+  const fin = () => document.querySelectorAll('.card.edge-pass').forEach(c => c.classList.remove('edge-pass'));
+  document.addEventListener('touchstart', e => {
+    fin();
+    if (e.touches.length !== 1 || document.body.classList.contains('arranging')) return;
+    const card = e.target.closest && e.target.closest('.card.h-m, .card.h-l');
+    if (!card || card.scrollHeight <= card.clientHeight) return;
+    const r = card.getBoundingClientRect(), x = e.touches[0].clientX - r.left;
+    const zona = Math.max(44, r.width * BORDE);
+    if (x < zona || x > r.width - zona) card.classList.add('edge-pass');
+  }, { passive: true });
+  document.addEventListener('touchend', e => { if (!e.touches.length) fin(); }, { passive: true });
+  document.addEventListener('touchcancel', fin, { passive: true });
+})();

@@ -93,7 +93,7 @@ function openMovSheet(id) {
         : `<label class="l" style="margin-top:0">¿Fue en cuotas?</label><div class="q-row"><input class="inp" id="shN" type="number" min="2" max="48" inputmode="numeric" placeholder="N° de cuotas" style="flex:1"><button class="btn" id="shPlan" style="flex:0 0 auto">Pasar a cuotas</button></div>
         <div class="hint">El total se reparte en los meses siguientes y este mes solo cuenta la primera cuota.</div>`}
     </div>
-    <div class="row-btns">${m.fuente === 'Manual' ? '<button class="btn" id="shDel" style="color:var(--bad)">Borrar</button>' : ''}<button class="btn" id="shCancel">Cerrar</button><button class="btn primary" id="shSave">Guardar</button></div>`);
+    <div class="row-btns"><button class="btn" id="shDel" style="color:var(--bad)">Borrar</button><button class="btn" id="shCancel">Cerrar</button><button class="btn primary" id="shSave">Guardar</button></div>`);
   const upd = () => {
     const pat = $('shPatron').value.trim();
     const n = pat ? (data.movimientos || []).filter(x => x.id !== m.id && coincide(x.original || x.desc, pat)).length : 0;
@@ -115,7 +115,8 @@ function openMovSheet(id) {
     } catch (e) { toast('No se pudo guardar: ' + (e.message || e)); $('shSave').disabled = false; }
   };
   if ($('shDel')) $('shDel').onclick = async () => {
-    if (!confirm('¿Borrar este gasto?')) return;
+    if (!confirm(m.fuente === 'Manual' ? '¿Borrar este gasto?'
+      : `¿Borrar este movimiento? Vino automático (${m.fuente}) y no se volverá a importar.`)) return;
     try { applyData(await apiPost({ action: 'deleteMov', id: m.id })); closeSheet(); toast('Borrado'); render(); }
     catch (e) { toast('No se pudo borrar: ' + (e.message || e)); }
   };

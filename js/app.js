@@ -2,9 +2,12 @@
 // (Toto's Bank Stats — los archivos se cargan en el orden de index.html y comparten variables globales)
 
 // ====================== versión + PWA ======================
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.2.0';
 // Historial de cambios (lo más nuevo arriba). Al publicar una versión, agrega una entrada aquí y sube version.json.
 const CHANGELOG = [
+  { v: '2.2.0', f: '2026-12-11', c: ['Un movimiento de categoría Inversión (detectado del correo, registrado a mano o recategorizado) crea al tiro su aporte en la pestaña Inversiones y suma a “Invertido”. La cuenta es la subcategoría (ej. BTG Pactual).', 'Si cambias su categoría o lo borras, el aporte se quita. Si ya habías registrado ese aporte a mano (mismo monto ±2 días), no se duplica.'] },
+  { v: '2.1.0', f: '2026-12-11', c: ['Ahora puedes borrar cualquier movimiento, también los que llegaron solos por correo. Los que borras no se vuelven a importar.'] },
+  { v: '2.0.1', f: '2026-12-11', c: ['Celular: en las secciones con scroll (Movimientos, etc.) solo el centro mueve la caja; deslizando cerca de los bordes laterales se mueve la página.'] },
   { v: '2.0.0', f: '2026-12-10', c: ['Código ordenado por partes (css/ y js/ por pestaña), más fácil y barato de mantener. La app funciona igual.', 'Más rápida con muchos meses de datos: cada mes se calcula una sola vez por cambio.', 'Agregados CLAUDE.md y docs/ para trabajar desde Projects o Claude Code.'] },
   { v: '1.9.0', f: '2026-12-10', c: ['Bloqueo por intentos fallidos más inteligente: espera creciente (1, 2, 4… hasta 15 min) y tus dispositivos que ya entraron nunca quedan bloqueados.', 'Regenerar la hoja del mes conserva todo lo que escribas desde la columna U.', 'La app se actualiza sola al volver a ella si pasaron más de 5 minutos.', 'Lista interna de correos ignorados más liviana.'] },
   { v: '1.8.1', f: '2026-12-10', c: ['Arreglado: después de las 21:00 las fechas por defecto (Inversiones, Patrimonio, Préstamos, Metas) quedaban con el día siguiente.', 'Arreglado: si el script falla, ahora muestra un mensaje claro en vez de un error raro.', 'Arreglado: si Google no responde, “Guardando…” se rinde tras 30 s y avisa, en vez de quedar girando.'] },
