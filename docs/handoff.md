@@ -12,22 +12,16 @@
 5. La **web** (GitHub Pages) pide la contraseña y habla con el script por POST (`doPost`). La contraseña se guarda
    en el script solo como hash con sal; tras 10 fallos hay bloqueo creciente (1→15 min) que no afecta a dispositivos ya verificados.
 
-## Estado (v2.0.0, 10-dic-2026)
+## Estado (v2.3.0, 12-dic-2026)
 Pestañas: Mes, Historial, Inversiones, Patrimonio, Préstamos, Metas. Registro rápido (gasto/ingreso/cuotas),
 categorizar con reglas y alias, categorías editables, presupuestos, proyección, calendario de pagos, cargos que suben,
-modo claro/oscuro, secciones ordenables/redimensionables, animación de números, historial de cambios, PWA.
+modo claro/oscuro, secciones ordenables/redimensionables y plegables, animación de números, historial de cambios, PWA.
+Borrar cualquier movimiento; movimientos Inversión crean su aporte en Inversiones. En el celular: tooltips al tocar,
+degradado en las pestañas, skeleton de carga, filtro Ingresos y proyección en 3 cifras (v2.3.0, ítems 11–19).
 
 ## Pendiente (de la revisión senior + usuario exigente)
-- 11. Tooltips de gráficos al **tocar** en el celular (hoy solo con mouse).
-- 12. Plegar/ocultar secciones de la pestaña Mes.
-- 13. Indicar que las pestañas siguen (degradado/íconos) en el celular.
-- 14. Espacio al final para que el botón + no tape contenido.
-- 15. Proyección como 3 cifras grandes en vez de párrafo.
-- 16. "Solo datos de correos" → "Sin hoja del mes · toca para crearla".
-- 17. Skeleton de carga al abrir sin caché.
-- 18. Movimientos: línea gris más corta y filtro "Ingresos".
-- 19. Toast encima de la barra de "Ordenar secciones".
-- 20. Título corto ("💸 Bank Stats") en pantallas angostas.
+- 20. Título corto ("💸 Bank Stats") en pantallas angostas. (Descartado por ahora.)
+- Los ítems 11–19 quedaron hechos en v2.3.0.
 
 ## Ideas sin hacer
 Importar meses antiguos del Excel (AGO–NOV 2025, ABRIL26), leer sueldo/abonos y PAC desde correos,

@@ -22,6 +22,6 @@ Categorías del sistema: `Ingreso`, `Inversión`, `Ignorar` (no cuentan como gas
 - `addMov {item}` · `deleteMov {id}` (cualquier fuente; si vino de un correo, su id queda en la propiedad `BORRADOS` y no se reimporta) · `categorize {id, cat, sub, fijo, patron, alias, aplicarAnteriores}`
 - `add {tabla, item}` · `delete {tabla, id | ids}` — tablas: Inversiones, Prestamos, Activos, Metas, Cuotas
 - `config {clave, valor}` — presupuestos, vencimientos, layout, categorias
-- `setIngresos {mes, month, extra}` · `setFijoMes {mes, items:[{nombre, monto}]}` · `saveFijos {mes, lista}` · `saveCats {lista, renames}`
+- `setIngresos {mes, month, extra}` · `setFijoMes {mes, items:[{nombre, monto}]}` · `saveFijos {mes, lista}` · `saveCats {lista, renames}` · `crearMes {mes}` (crea la hoja del mes si falta; nunca regenera una existente)
 - `checkMail` → revisa correos ahora; devuelve todo + `nuevos`.
 - Errores siempre como `{ ok:false, error }` (`unauthorized`, `locked` + `espera`, o texto).

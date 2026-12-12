@@ -129,6 +129,7 @@ async function load(force) {
   if (!cfg.url || !cfg.pass) return showLogin();
   const cached = store.get(LS.cache, null);
   if (cached && !data) { data = cached; render(true); }
+  if (!data) skeleton(true);   // primera vez en este dispositivo: bloques grises mientras Google responde
   btn.classList.add('spin'); loading = true;
   try {
     const json = await fetchData(cfg.url, cfg.pass);
@@ -144,11 +145,16 @@ async function load(force) {
   } catch (e) {
     setBanner('No se pudo actualizar (' + esc(e.message || e) + ').' + (data ? ' Mostrando la última copia guardada.' : ''));
     if (!data) { data = { movimientos: [], meses: {}, fijosConfig: [] }; render(true); }
-  } finally { btn.classList.remove('spin'); loading = false; }
+  } finally { btn.classList.remove('spin'); loading = false; skeleton(false); }
+}
+function skeleton(on) {
+  $('skel').classList.toggle('hidden', !on);
+  document.body.classList.toggle('skel-on', on);
 }
 
 // ====================== login ======================
 function showLogin(msg) {
+  skeleton(false);
   $('loginErr').textContent = msg || '';
   $('loginUrlWrap').style.display = cfg.url ? 'none' : '';
   $('loginRemember').checked = cfg.remember !== false;

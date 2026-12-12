@@ -20,7 +20,7 @@ Configuración (una sola vez):
 1. Activa la API: https://script.google.com/home/usersettings → "API de Google Apps Script" → Activada.
 2. En una terminal: `npm install -g @google/clasp` y luego `clasp login` (abre el navegador para autorizar).
 3. En `.clasp.json` pega el **ID del script** (Apps Script → ⚙️ Configuración del proyecto → ID de la secuencia de comandos).
-4. En `deploy-script.cmd` pega el **ID de implementación** (Implementar → Gestionar implementaciones → ID).
+4. Crea el archivo `deploy-id.txt` junto a `deploy-script.cmd` y pega dentro solo el **ID de implementación** (Implementar → Gestionar implementaciones → ID, empieza con `AKfy`). Ese archivo está en `.gitignore`: no se sube a GitHub, porque el ID equivale a la URL `/exec`.
 
 Después: cada vez que cambie `apps-script/Code.gs`, doble clic en `deploy-script.cmd`. Sube el código y publica una nueva versión de la misma URL `/exec`.
 Si solo cambia `index.html`, basta con commit + push (no hay que tocar el script).

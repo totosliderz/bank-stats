@@ -19,7 +19,7 @@ function busy(on, txt) {
   }
 }
 async function apiPost(body) {
-  const txt = body.action === 'checkMail' ? 'Revisando correos…' : body.action === 'delete' || body.action === 'deleteMov' ? 'Borrando…' : body.action === 'config' && body.clave === 'layout' ? null : 'Guardando…';
+  const txt = body.action === 'checkMail' ? 'Revisando correos…' : body.action === 'crearMes' ? 'Creando la hoja del mes…' : body.action === 'delete' || body.action === 'deleteMov' ? 'Borrando…' : body.action === 'config' && body.clave === 'layout' ? null : 'Guardando…';
   if (txt) busy(true, txt);
   try { return await _apiPost(body); } finally { if (txt) busy(false); }
 }
@@ -71,6 +71,12 @@ function _demoPost(body) {
       data.movimientos.forEach(m => { if (mapa[m.cat]) m.cat = mapa[m.cat]; });
       data.config = data.config || {}; data.config.categorias = body.lista;
       if (data.config.presupuestos) { const p2 = {}; Object.keys(data.config.presupuestos).forEach(k => p2[mapa[k] || k] = data.config.presupuestos[k]); data.config.presupuestos = p2; }
+      return { ...data, ok: true };
+    }
+    if (body.action === 'crearMes') {
+      if (!data.meses[body.mes]) { const [y, mo] = body.mes.split('-').map(Number);
+        data.meses[body.mes] = { hoja: ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEPT','OCT','NOV','DIC'][mo - 1] + String(y).slice(-2),
+          fijos: (data.fijosConfig || []).map(f => ({ ...f, auto: 0, manual: null, total: 0 })), ingresos: { ...((data.meses[monthKeyAdd(body.mes, -1)] || {}).ingresos || {}) }, inversion: {} }; }
       return { ...data, ok: true };
     }
     if (body.action === 'deleteMov') { demoSyncInv([{ id: body.id, borrado: true }]); data.movimientos = data.movimientos.filter(m => m.id !== body.id); return { ...data, ok: true }; }

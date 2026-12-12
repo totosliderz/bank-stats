@@ -15,10 +15,16 @@ function renderProjection(M, P) {
   if (!isCurrent(M) || !M.random.length) { $('projBox').innerHTML = ''; return; }
   const pr = projection(M, P);
   const queda = M.ingresos ? M.ingresos - pr.total - M.inversion : null;
-  $('projBox').innerHTML = `<div class="proj">📈 <b>Proyección al cierre: <span class="money">${clp(pr.total)}</span></b>
-    ${P ? ' · ' + cmp(pr.total, P.gastos) : ''}<br>
-    Variables a tu ritmo actual (<span class="money">${clpShort(pr.ritmo)}</span>/día): <b class="money">${clp(pr.randomProj)}</b>${pr.fijosPend ? ` · fijos pendientes (según el mes pasado): <b class="money">${clp(pr.fijosPend)}</b>` : ''}
-    ${queda != null ? `<br>Te quedarían <b class="money ${queda < 0 ? 'neg' : ''}">${clp(queda)}</b> después de invertir.` : ''}</div>`;
+  // 3 cifras grandes: cierre proyectado · variables a tu ritmo · lo que quedaría (o fijos pendientes si no hay ingresos)
+  const cifras = [
+    { l: 'Cierre proyectado', v: pr.total, s: P ? cmp(pr.total, P.gastos) : 'gasto total del mes' },
+    { l: 'Variables', v: pr.randomProj, s: `a <span class="money">${clpShort(pr.ritmo)}</span>/día` },
+    queda != null ? { l: 'Te quedarían', v: queda, s: 'después de invertir', neg: queda < 0 }
+                  : { l: 'Fijos pendientes', v: pr.fijosPend, s: 'según el mes pasado' },
+  ];
+  $('projBox').innerHTML = `<div class="proj"><div class="proj-h">📈 Proyección al cierre de ${MESES[M.mo - 1]}</div>
+    <div class="proj-nums">${cifras.map(c => `<div><div class="proj-l">${c.l}</div><div class="proj-v money ${c.neg ? 'neg' : ''}">${clp(c.v)}</div><div class="proj-s">${c.s}</div></div>`).join('')}</div>
+    ${queda != null && pr.fijosPend ? `<div class="proj-s" style="margin-top:6px">Incluye <span class="money">${clp(pr.fijosPend)}</span> de fijos pendientes, según el mes pasado.</div>` : ''}</div>`;
 }
 
 // ====================== PRESUPUESTOS ======================

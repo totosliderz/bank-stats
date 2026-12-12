@@ -1035,6 +1035,10 @@ function doPostSeguro_(e) {
     if (body.action === 'saveFijos') return json_(guardarTiposFijos_(ss, body));
     if (body.action === 'categorize') return json_(categorizarDesdeWeb_(ss, body));
     if (body.action === 'deleteMov') return json_(borrarMovimiento_(ss, String(body.id)));
+    if (body.action === 'crearMes') {   // crea la hoja del mes si no existe (nunca regenera una que ya está)
+      if (!hojaDeMes_(ss, body.mes)) return json_({ ok: false, error: 'Mes inválido' });
+      return json_(respuesta_({ meses: leerMeses_(ss, [body.mes]) }));
+    }
 
     const tabla = body.tabla || 'Inversiones';
     const t = TABLAS[tabla];

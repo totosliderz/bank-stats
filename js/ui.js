@@ -36,22 +36,60 @@ function animateNumbers() {
 
 // ====================== tooltip ======================
 const tip = $('tip');
-document.addEventListener('pointermove', e => {
-  const t = e.target.closest('[data-tip]');
-  if (!t || document.body.classList.contains('private')) { tip.style.opacity = 0; return; }
+let tipTouch = null;   // elemento cuyo tooltip se abrió con un toque (celular)
+function showTip(t, cx, cy) {
   tip.innerHTML = t.dataset.tip;
   const r = tip.getBoundingClientRect();
-  let x = e.clientX + 14, y = e.clientY + 14;
-  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
-  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
-  tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px'; tip.style.opacity = 1;
+  let x = cx + 14, y = cy + 14;
+  if (x + r.width > innerWidth - 8) x = cx - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = cy - r.height - 14;
+  tip.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px'; tip.style.top = Math.max(8, y) + 'px'; tip.style.opacity = 1;
+}
+const hideTip = () => { tip.style.opacity = 0; tipTouch = null; };
+document.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return;   // con el dedo, el tooltip se abre al tocar (abajo)
+  const t = e.target.closest('[data-tip]');
+  if (!t || document.body.classList.contains('private')) { tip.style.opacity = 0; return; }
+  showTip(t, e.clientX, e.clientY);
 });
-document.addEventListener('pointerleave', () => tip.style.opacity = 0);
-document.addEventListener('scroll', () => tip.style.opacity = 0, { passive: true });
+// Celular: tocar un gráfico (barra, torta, punto) muestra su detalle; tocar de nuevo o en otro lado lo cierra
+let tapStart = null;
+document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tapStart = { x: e.clientX, y: e.clientY }; }, { passive: true });
+document.addEventListener('pointerup', e => {
+  if (e.pointerType === 'mouse' || !tapStart) return;
+  const moved = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 10; tapStart = null;
+  if (moved) return;
+  const t = e.target.closest('[data-tip]');
+  if (!t || t === tipTouch || document.body.classList.contains('private')) return hideTip();
+  tipTouch = t; showTip(t, e.clientX, e.clientY - 30);
+});
+document.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') tip.style.opacity = 0; });
+document.addEventListener('scroll', hideTip, { passive: true, capture: true });
 
 // ====================== controles ======================
 $('prevMonth').onclick = () => { monthIdx--; movLimit = 40; render(); };
 $('nextMonth').onclick = () => { monthIdx++; movLimit = 40; render(); };
+// "Sin hoja del mes · toca para crearla": crea la hoja en el Sheet (igual que el menú "Crear hoja del mes")
+const crearHojaMes = async () => {
+  if (!$('monthSub').classList.contains('crear')) return;
+  const key = months[monthIdx], [y, mo] = key.split('-').map(Number);
+  if (!confirm(`¿Crear la hoja de ${MESES[mo - 1]} ${y} en el Sheet? Toma los fijos configurados y los ingresos del mes anterior.`)) return;
+  try { applyData(await apiPost({ action: 'crearMes', mes: key })); render(); toast('Hoja del mes creada ✓'); }
+  catch (e) { toast('No se pudo crear: ' + (e.message || e)); }
+};
+$('monthSub').onclick = crearHojaMes;
+$('monthSub').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); crearHojaMes(); } };
+
+// Pestañas en el celular: degradado en el borde que tiene más pestañas escondidas
+const tabsEl = document.querySelector('.tabs');
+const tabsFade = () => {
+  const w = tabsEl.parentElement, max = tabsEl.scrollWidth - tabsEl.clientWidth;
+  w.classList.toggle('fade-l', tabsEl.scrollLeft > 4); w.classList.toggle('fade-r', tabsEl.scrollLeft < max - 4);
+};
+tabsEl.addEventListener('scroll', tabsFade, { passive: true });
+window.addEventListener('resize', tabsFade);
+tabsEl.addEventListener('click', e => { const t = e.target.closest('.tab'); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); });
+tabsFade();
 $('btnRefresh').onclick = () => load();
 $('search').oninput = e => { searchTxt = e.target.value; movLimit = 40; renderMovs(computeMonth(months[monthIdx])); };
 

@@ -18,7 +18,10 @@ function render(resetMonth) {
   const P = monthIdx > 0 ? computeMonth(months[monthIdx - 1]) : null;
 
   $('monthLabel').textContent = MESES[M.mo - 1] + ' ' + M.y;
-  $('monthSub').textContent = M.info ? 'Hoja ' + M.info.hoja : 'Solo datos de correos';
+  const sub = $('monthSub');
+  sub.textContent = M.info ? 'Hoja ' + M.info.hoja : 'Sin hoja del mes · toca para crearla';
+  sub.classList.toggle('crear', !M.info);
+  if (M.info) { sub.removeAttribute('role'); sub.removeAttribute('tabindex'); } else { sub.setAttribute('role', 'button'); sub.tabIndex = 0; }
   $('prevMonth').disabled = monthIdx === 0;
   $('nextMonth').disabled = monthIdx === months.length - 1;
   $('brandSub').textContent = cfg.demo ? '· demo' : '';
@@ -270,34 +273,39 @@ function renderTop(M, P) {
 }
 
 function renderChips(M) {
-  const cats = ['Todas', ...new Set(M.movs.map(m => m.fijo ? 'Fijos' : (m.cat || 'Sin categoría')))];
+  const cats = ['Todas', 'Ingresos', ...new Set(M.movs.map(movCat).filter(c => c !== 'Ingresos'))];
   if (!cats.includes(filterCat)) filterCat = 'Todas';
   $('chips').innerHTML = cats.map(c => `<button class="chip ${c === filterCat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
   $('chips').querySelectorAll('.chip').forEach(b => b.onclick = () => { filterCat = b.dataset.c; movLimit = 40; render(); });
 }
 
+// Grupo de un movimiento para los filtros (chips) de Movimientos
+const movCat = m => m.fijo ? 'Fijos' : m.cat === 'Ingreso' ? 'Ingresos' : (m.cat || 'Sin categoría');
 function renderMovs(M) {
   const q = searchTxt.toLowerCase();
   const list = M.movs.filter(m => {
-    const c = m.fijo ? 'Fijos' : (m.cat || 'Sin categoría');
+    const c = movCat(m);
     return (filterCat === 'Todas' || c === filterCat) && (!q || (m.desc + ' ' + m.cat + ' ' + m.sub + ' ' + m.fijo).toLowerCase().includes(q));
   }).sort((a, b) => b.fecha.localeCompare(a.fecha));
   $('movCount').textContent = list.length + ' en el mes';
-  if (!list.length) { $('movList').innerHTML = '<div class="empty">No hay movimientos con ese filtro.</div>'; return; }
+  if (!list.length) { $('movList').innerHTML = `<div class="empty">${filterCat === 'Ingresos' && !q ? 'Sin ingresos registrados este mes. Regístralos con el botón +.' : 'No hay movimientos con ese filtro.'}</div>`; return; }
   let html = '', lastDay = '';
   const shown = list.slice(0, movLimit);
   const dayTotals = {};
-  list.forEach(m => { const d = m.fecha.slice(0, 10); if (!NO_GASTO.includes(m.cat)) dayTotals[d] = (dayTotals[d] || 0) + toCLP(m); });
+  const soloIng = filterCat === 'Ingresos';
+  list.forEach(m => { const d = m.fecha.slice(0, 10); if (soloIng ? m.cat === 'Ingreso' : !NO_GASTO.includes(m.cat)) dayTotals[d] = (dayTotals[d] || 0) + toCLP(m); });
   shown.forEach(m => {
     const d = m.fecha.slice(0, 10);
     if (d !== lastDay) {
       const dt = new Date(d + 'T12:00');
-      html += `<div class="day-head"><span>${dt.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}</span><span class="money">${clp(dayTotals[d] || 0)}</span></div>`;
+      html += `<div class="day-head"><span>${dt.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}</span><span class="money">${soloIng ? '+' : ''}${clp(dayTotals[d] || 0)}</span></div>`;
       lastDay = d;
     }
     const c = m.fijo ? 'Fijos' : (m.cat || 'Sin categoría');
+    const hora = m.fecha.slice(11, 16), medio = m.medio && !['Manual', 'Cuotas'].includes(m.medio) ? m.medio.replace(/^Cuenta corriente$/, 'Cta. cte.') : '';
     const col = m.fijo ? 'var(--s4)' : m.cat === 'Inversión' || m.cat === 'Ingreso' ? 'var(--good)' : colorOf(m.cat);
-    const meta = [m.fecha.slice(11, 16), m.fijo ? 'Fijo · ' + m.fijo : c + (m.sub ? ' · ' + m.sub : ''), m.medio].filter(Boolean).join(' · ');
+    // línea gris corta: categoría (o subcategoría) · hora · medio; sin datos repetidos ni horas por defecto
+    const meta = [m.fijo ? 'Fijo · ' + m.fijo : (m.sub || c), hora === '00:00' || hora === '12:00' ? '' : hora, medio].filter(Boolean).join(' · ');
     const tag = m.planId ? '<span class="tag">cuota</span>' : m.fuente === 'Manual' ? '<span class="tag">manual</span>' : (!m.cat && !m.fijo) ? '<span class="tag" style="color:var(--warn-t)">sin categoría</span>' : '';
     html += `<div class="mov" data-id="${esc(m.id || '')}" role="button" tabindex="0"><i class="cdot" style="background:${col}"></i>
       <div class="d"><div class="t">${esc(m.desc)}${tag}</div><div class="m">${esc(meta)}</div></div>

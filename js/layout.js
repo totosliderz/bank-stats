@@ -26,8 +26,36 @@ function initSections() {
         <button class="mv-up" aria-label="Subir">↑</button><button class="mv-dn" aria-label="Bajar">↓</button></div>`);
     });
   });
+  initFolds();
   applyLayout();
 }
+// ====================== PLEGAR SECCIONES (pestaña Mes) ======================
+// Tocar el título de una sección la pliega o despliega. Se recuerda en este dispositivo.
+const FOLD_KEY = 'bankstats.plegadas';
+function initFolds() {
+  const plegadas = store.get(FOLD_KEY, []);
+  document.querySelectorAll('#viewMes .grid > .card').forEach(sec => {
+    const h = sec.querySelector(':scope > h2');
+    if (!h) return;
+    sec.classList.add('foldable');
+    if (!h.querySelector('.fold')) h.insertAdjacentHTML('afterbegin', '<button class="fold" aria-label="Plegar o desplegar sección">▾</button>');
+    setFold(sec, plegadas.includes(sec.dataset.sec), true);
+  });
+}
+function setFold(sec, on, quiet) {
+  sec.classList.toggle('folded', on);
+  const b = sec.querySelector('.fold'); b.setAttribute('aria-expanded', String(!on));
+  if (quiet) return;
+  store.set(FOLD_KEY, [...document.querySelectorAll('#viewMes .card.folded')].map(x => x.dataset.sec));
+}
+document.addEventListener('click', e => {
+  const h = e.target.closest('#viewMes .card.foldable > h2');
+  if (!h || document.body.classList.contains('arranging')) return;
+  if (!e.target.closest('.fold') && e.target.closest('button, input, label, a, select')) return;   // botones del título funcionan normal
+  const sec = h.parentElement;
+  setFold(sec, !sec.classList.contains('folded'));
+  if (!sec.classList.contains('folded')) sec.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 function setSize(sec, w, h) {
   sec.className = sec.className.replace(/\bspan-\d\b/g, '').replace(/\bh-[ml]\b/g, '').trim() + ` span-${w}` + (h ? ` h-${h}` : '');
   sec.dataset.w = w; sec.dataset.h = h || '';

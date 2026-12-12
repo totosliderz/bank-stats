@@ -26,13 +26,26 @@
 
   <div class="banner" id="banner"></div>
 
-  <div class="tabs" role="tablist">
+  <div class="tabs-wrap"><div class="tabs" role="tablist">
     <button class="tab on" data-v="mes" role="tab">📅 Mes</button>
     <button class="tab" data-v="hist" role="tab">📈 Historial</button>
     <button class="tab" data-v="inv" role="tab">💰 Inversiones</button>
     <button class="tab" data-v="pat" role="tab">🏠 Patrimonio</button>
     <button class="tab" data-v="pre" role="tab">🤝 Préstamos</button>
     <button class="tab" data-v="met" role="tab">🎯 Metas</button>
+  </div></div>
+
+  <!-- Skeleton de carga (primera vez, sin copia guardada) -->
+  <div id="skel" class="skel hidden" aria-hidden="true">
+    <div class="sk sk-nav"></div>
+    <div class="grid">
+      <div class="card span-4"><div class="sk sk-line" style="width:40%"></div><div class="sk sk-big"></div><div class="sk sk-line" style="width:70%"></div><div class="sk sk-bar"></div></div>
+      <div class="card span-2"><div class="sk sk-line" style="width:55%"></div><div class="sk sk-bar"></div><div class="sk sk-bar"></div><div class="sk sk-bar"></div></div>
+      <div class="card span-6"><div class="sk-kpis"><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div></div></div>
+      <div class="card span-3"><div class="sk sk-line" style="width:50%"></div><div class="sk sk-block"></div></div>
+      <div class="card span-3"><div class="sk sk-line" style="width:45%"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
+    </div>
+    <div class="sr" role="status">Cargando tus datos…</div>
   </div>
 
   <div id="viewMes">
