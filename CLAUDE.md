@@ -11,8 +11,12 @@ Antes de un cambio grande, lee `docs/handoff.md`. Formato de datos y API: `docs/
   - Cambió la web (`index.html`, `css/`, `js/`) → solo commit + push.
   - Si el script crea hojas nuevas o cambia la hoja del mes → además correr en el Sheet
     "💸 Bank Stats → 1. Configurar todo" o "Crear hoja del mes actual".
-- **Versión** en cada cambio de la web: subir `APP_VERSION` y agregar entrada arriba de `CHANGELOG`
-  (ambos en `js/app.js`) y actualizar `version.json`. Cambio grande sube el primer número.
+- **Versión**: la sube sola el hook al hacer commit con "." (`.githooks/`): sube el último número de `APP_VERSION`,
+  copia la versión a `version.json` y agrega la entrada arriba de `CHANGELOG` (en `js/app.js`) con lo anotado en `.cambios`.
+  Al terminar un cambio, anota en `.cambios` (no se sube a GitHub) qué cambió para el usuario: una línea por cambio,
+  palabras simples, sin nombres de archivo. No subas `APP_VERSION` ni edites `CHANGELOG` a mano.
+  Cambio grande: Toto escribe la versión nueva en `APP_VERSION` (ej. `3.0.0`) antes del commit.
+  Cada PC necesita una vez `git config core.hooksPath .githooks`.
 - El repo es **público**: nada de datos personales, nombres reales, contraseñas ni URLs del script en el código.
 - Textos de la UI en español de Chile. Montos en CLP con `clp()` / `clpShort()`. Fechas locales con `isoLocal()` (nunca `toISOString()` para "hoy").
 - Todo texto que venga de datos (comercios, notas) se escapa con `esc()` antes de ir al HTML.
