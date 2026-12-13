@@ -1,0 +1,33 @@
+#!/bin/sh
+# Bank Stats · sube la versión sola en cada commit.
+#   Cambio pequeño (lo normal): sube el último número  2.3.1 -> 2.3.2
+#   Cambio grande: antes del commit escribe tú la versión nueva en APP_VERSION de js/app.js (ej. '3.0.0');
+#   si viene distinta a la del commit anterior, se respeta tal cual.
+# Además: copia la versión a version.json y anota lo de .cambios arriba del CHANGELOG de js/app.js
+# (el historial que se ve al tocar la versión en la app).
+cd "$(git rev-parse --show-toplevel)" || exit 0
+f=js/app.js
+[ -f "$f" ] || exit 0
+leer(){ sed -n "s/^const APP_VERSION *= *'\([0-9][0-9.]*\)'.*/\1/p" | head -n 1; }
+v=$(leer < "$f")
+[ -n "$v" ] || { echo "pre-commit: no encontré APP_VERSION en $f; sigo sin cambiarla."; exit 0; }
+v0=$(git show "HEAD:$f" 2>/dev/null | leer)
+if [ -n "$v0" ] && [ "$v" = "$v0" ]; then
+  case "$v" in *.*) v="${v%.*}.$((${v##*.} + 1))";; *) v=$((v + 1));; esac
+  sed -i "s/^const APP_VERSION *= *'[0-9.]*'/const APP_VERSION = '$v'/" "$f"
+fi
+printf '{ "version": "%s" }\n' "$v" > version.json
+# Entrada nueva arriba del CHANGELOG (si no la escribiste ya a mano)
+items=""
+[ -f .cambios ] && items=$(sed 's/\r$//; s/^[[:space:]]*[-•*][[:space:]]*//; /^[[:space:]]*$/d' .cambios)
+if [ -n "$items" ] && ! grep -q "v: '$v'" "$f"; then
+  lista=$(printf '%s\n' "$items" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g; s/^/'/; s/\$/'/" | paste -sd, - | sed "s/','/', '/g")
+  printf "  { v: '%s', f: '%s', c: [%s] },\n" "$v" "$(date +%Y-%m-%d)" "$lista" > .git/bank-entrada.tmp
+  awk -v f=.git/bank-entrada.tmp '
+    { print }
+    /^const CHANGELOG *= *\[/ && !hecho { while ((getline l < f) > 0) print l; hecho=1 }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  rm -f .git/bank-entrada.tmp
+fi
+git add "$f" version.json
+echo "Bank Stats v$v"
+exit 0
