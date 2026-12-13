@@ -105,7 +105,9 @@ async function fetchJSON(url, body, ms = 30000) {
     catch (e) { throw new Error('Google respondió algo inesperado. Intenta de nuevo en un momento.'); }
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('Google no respondió a tiempo. Revisa tu internet e intenta de nuevo.');
-    if (e instanceof TypeError) throw new Error('Sin conexión con Google. Revisa tu internet.');
+    // TypeError = el navegador no pudo leer la respuesta. Con internet bueno, casi siempre es que la dirección
+    // del script ya no existe (se borró o cambió la implementación) y Google responde una página sin permiso CORS.
+    if (e instanceof TypeError) { const err = new Error(navigator.onLine === false ? 'Sin internet.' : 'No se pudo conectar con el script de Google.'); err.red = navigator.onLine !== false; throw err; }
     throw e;
   } finally { clearTimeout(t); }
 }
@@ -143,7 +145,8 @@ async function load(force) {
     dataVer++; data = json; store.set(LS.cache, json); setBanner(''); lastLoadAt = Date.now();
     render(!cached || force === 'reset');
   } catch (e) {
-    setBanner('No se pudo actualizar (' + esc(e.message || e) + ').' + (data ? ' Mostrando la última copia guardada.' : ''));
+    setBanner('No se pudo actualizar (' + esc(e.message || e) + ').' + (data ? ' Mostrando la última copia guardada.' : '') +
+      (e.red ? ' Si cambiaste la implementación del script, <a href="#" id="bannerUrl" style="color:inherit;font-weight:600">pon la nueva dirección →</a>' : ''));
     if (!data) { data = { movimientos: [], meses: {}, fijosConfig: [] }; render(true); }
   } finally { btn.classList.remove('spin'); loading = false; skeleton(false); }
 }
@@ -153,17 +156,22 @@ function skeleton(on) {
 }
 
 // ====================== login ======================
-function showLogin(msg) {
+function showLogin(msg, editUrl) {
   skeleton(false);
   $('loginErr').textContent = msg || '';
-  $('loginUrlWrap').style.display = cfg.url ? 'none' : '';
+  const showUrl = !cfg.url || editUrl;
+  $('loginUrlWrap').style.display = showUrl ? '' : 'none';
+  $('loginUrlChange').style.display = showUrl ? 'none' : '';
+  $('loginUrl').value = cfg.url || '';
   $('loginRemember').checked = cfg.remember !== false;
   $('login').classList.add('open');
-  setTimeout(() => (cfg.url ? $('loginPass') : $('loginUrl')).focus(), 50);
+  setTimeout(() => (showUrl ? $('loginUrl') : $('loginPass')).focus(), 50);
 }
+// Cambiar la dirección del script (ej. después de crear una implementación nueva en Apps Script)
+$('loginUrlChange').onclick = () => { $('loginUrlWrap').style.display = ''; $('loginUrlChange').style.display = 'none'; $('loginUrl').select(); $('loginUrl').focus(); };
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const url = cfg.url || $('loginUrl').value.trim(), pass = $('loginPass').value;
+  const url = $('loginUrlWrap').style.display === 'none' ? cfg.url : $('loginUrl').value.trim(), pass = $('loginPass').value;
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) return ($('loginErr').textContent = 'Revisa la dirección del script (debe terminar en /exec).');
   if (!pass) return ($('loginErr').textContent = 'Escribe tu contraseña.');
   $('loginBtn').disabled = true; $('loginBtn').textContent = 'Entrando…'; $('loginErr').textContent = '';
@@ -178,7 +186,10 @@ $('loginForm').addEventListener('submit', async e => {
   } finally { $('loginBtn').disabled = false; $('loginBtn').textContent = 'Entrar'; }
 });
 $('loginDemo').onclick = () => { cfg.demo = true; store.set(LS.cfg, cfg); $('login').classList.remove('open'); data = null; load('reset'); };
-$('banner').addEventListener('click', e => { if (e.target.id === 'bannerLogin') { e.preventDefault(); cfg.demo = false; store.set(LS.cfg, cfg); data = null; showLogin(); } });
+$('banner').addEventListener('click', e => {
+  if (e.target.id === 'bannerLogin') { e.preventDefault(); cfg.demo = false; store.set(LS.cfg, cfg); data = null; showLogin(); }
+  if (e.target.id === 'bannerUrl') { e.preventDefault(); showLogin('Pega la nueva dirección del script (termina en /exec) y tu contraseña.', true); }
+});
 
 function setBanner(msg) { const b = $('banner'); b.innerHTML = msg; b.classList.toggle('show', !!msg); }
 

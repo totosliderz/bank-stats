@@ -2,9 +2,10 @@
 // (Toto's Bank Stats — los archivos se cargan en el orden de index.html y comparten variables globales)
 
 // ====================== versión + PWA ======================
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 // Historial de cambios (lo más nuevo arriba). Al publicar una versión, agrega una entrada aquí y sube version.json.
 const CHANGELOG = [
+  { v: '2.3.1', f: '2026-12-13', c: ['Si la app no logra hablar con el script de Google (por ejemplo, porque cambiaste la implementación), ahora lo dice claro y te deja poner la nueva dirección.', 'En la pantalla de entrada hay un enlace “Cambiar dirección del script”.'] },
   { v: '2.3.0', f: '2026-12-12', c: ['Celular: al tocar un gráfico (barras, torta, reparto, topes) se ve su detalle; toca de nuevo o en otro lado para cerrarlo.', 'Pestaña Mes: toca el título de una sección para plegarla o desplegarla. Se recuerda en este dispositivo.', 'Las pestañas muestran un degradado con › cuando hay más hacia el lado.', 'Espacio al final de cada pestaña para que el botón + no tape lo último.', 'La proyección del mes ahora son 3 cifras grandes: cierre proyectado, variables y lo que te quedaría.', 'Si un mes no tiene hoja, dice “Sin hoja del mes · toca para crearla” y la crea al tocarlo.', 'Al abrir por primera vez se ven bloques de carga en vez de una pantalla vacía.', 'Movimientos: filtro “Ingresos” y la línea gris de cada movimiento es más corta.', 'Los avisos aparecen encima de la barra de “Ordenar secciones” y no tapan el botón +.'] },
   { v: '2.2.2', f: '2026-12-11', c: ['Inversiones: todas las variantes de Copec (“Copec”, “COPEC PAY”, “Copec Pay”…) se juntan en una sola cuenta, “COPEC Pay”.'] },
   { v: '2.2.1', f: '2026-12-11', c: ['Arreglado: dos inversiones del mismo monto en días cercanos (ej. Copec y BTG) contaban como una sola en “Invertido”.', 'Ahora todos los movimientos Inversión desde diciembre 2026 tienen su aporte en Inversiones, también los que ya estaban (se ponen al día en la próxima revisión de correos). Los que vienen de un movimiento se ven con 🔗.'] },

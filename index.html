@@ -364,7 +364,7 @@
     <div class="cmp" style="margin-bottom:18px">Tus finanzas, solo para ti</div>
     <input type="text" name="username" value="bankstats" autocomplete="username" style="display:none" aria-hidden="true">
     <div id="loginUrlWrap" style="display:none;text-align:left">
-      <label class="cmp" for="loginUrl">Dirección del script (solo la primera vez)</label>
+      <label class="cmp" for="loginUrl">Dirección del script (termina en /exec)</label>
       <input class="inp" id="loginUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" style="margin:4px 0 10px">
     </div>
     <input class="inp" id="loginPass" type="password" placeholder="Contraseña" autocomplete="current-password" style="text-align:center;font-size:16px">
@@ -372,6 +372,7 @@
     <div id="loginErr" style="color:var(--bad-t);font-size:13px;min-height:18px;margin-top:8px"></div>
     <button class="btn primary" id="loginBtn" type="submit" style="width:100%;margin-top:4px">Entrar</button>
     <button class="linkbtn" id="loginDemo" type="button" style="margin-top:14px;background:none">Ver demo con datos de ejemplo</button>
+    <button class="linkbtn" id="loginUrlChange" type="button" style="margin-top:6px;background:none;font-size:12px;opacity:.75">Cambiar dirección del script</button>
   </form>
 </div>
 
